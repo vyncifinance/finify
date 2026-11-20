@@ -25,6 +25,7 @@ const NAV = [
 const NAV_MOBILE = [
   { href: '/dashboard',               icon: LayoutDashboard, label: 'Dashboard'     },
   { href: '/dashboard/movimentos',    icon: ArrowLeftRight,  label: 'Movimentos'    },
+  { href: '/dashboard/importar',      icon: FileUp,          label: 'Extrato'       },
   { href: '/dashboard/previsao',      icon: CalendarClock,   label: 'Previsão'      },
   { href: '/dashboard/metas',         icon: Target,          label: 'Metas'         },
   { href: '/dashboard/investimentos', icon: TrendingUp,      label: 'Investimentos' },
@@ -93,9 +94,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               return (
                 <button key={item.href} onClick={() => navegar(item.href)}
                   className="flex flex-col items-center justify-center py-2.5 gap-0.5 transition-all w-full"
-                  style={{ color: active ? '#0B3B2E' : '#94A3B8', background: 'none', border: 'none', cursor: 'pointer' }}>
-                  <Icon size={16} strokeWidth={active ? 2 : 1.75} />
-                  <span style={{ fontSize: '9px', fontWeight: active ? 600 : 500 }}>{item.label}</span>
+                  style={{ color: active ? '#0B3B2E' : '#94A3B8', background: 'none', border: 'none', cursor: 'pointer', minWidth: 0, paddingLeft: '2px', paddingRight: '2px' }}>
+                  <Icon size={16} strokeWidth={active ? 2 : 1.75} className="flex-shrink-0" />
+                  <span style={{ fontSize: '9px', fontWeight: active ? 600 : 500, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.label}</span>
                 </button>
               )
             })}
