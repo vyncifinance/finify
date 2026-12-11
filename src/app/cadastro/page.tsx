@@ -87,23 +87,46 @@ export default function CadastroPage() {
         .from('profiles').upsert({ id: authData.user.id, nome: nome.trim(), email, familia_id: familiaId })
       if (profileError) { setErro('Erro ao salvar perfil.'); return }
 
-      // Saldo inicial é opcional — se preenchido, vira uma receita normal, igual qualquer
-      // outro dinheiro que entrou (sem fórmula especial, sem campo separado).
-      if (saldoInicial.trim()) {
-        const valorNum = parseFloat(saldoInicial.replace(/\./g, '').replace(',', '.'))
-        if (!isNaN(valorNum) && valorNum > 0) {
-          const agora = new Date()
-          const hora  = `${String(agora.getHours()).padStart(2, '0')}:${String(agora.getMinutes()).padStart(2, '0')}`
-          const ano   = agora.getFullYear()
-          const mes   = String(agora.getMonth() + 1).padStart(2, '0')
-          const dia   = String(agora.getDate()).padStart(2, '0')
-          await supabase.from('lancamentos').insert({
-            familia_id: familiaId, user_id: authData.user.id, tipo: 'receita', valor: valorNum,
-            categoria: 'Ajuste de Saldo', membro: nome.trim(), data: `${ano}-${mes}-${dia}`, hora,
-            dizimar: false, fatura_paga: true, descricao: 'Saldo inicial no cadastro',
-          })
-        }
+      // Toda família nasce com uma conta corrente, nem que seja com saldo zero.
+      //
+      // Sem ela o usuário trava em coisas que não parecem ter relação com conta nenhuma:
+      // "Pagar fatura" recusa, o comparativo de saldo não aparece e nada vem pré-selecionado
+      // em "Pago com". Nada no app criava essa conta até aqui — as que existiam foram
+      // inseridas direto no banco, então todo mundo que se cadastrou pelo app ficou sem.
+      //
+      // Quem entra por código de convite cai numa família que provavelmente já tem a dela,
+      // por isso só cria se ainda não existir. O saldo digitado no cadastro, quando houver,
+      // já nasce aqui — assim o número aparece na tela sem precisar reinformar.
+      const saldoConta = saldoInicial.trim()
+        ? parseFloat(saldoInicial.replace(/\./g, '').replace(',', '.'))
+        : 0
+
+      const { data: contaCorrenteExistente } = await supabase
+        .from('contas').select('id')
+        .eq('familia_id', familiaId).eq('tipo', 'corrente').is('empresa_id', null)
+        .maybeSingle()
+
+      if (!contaCorrenteExistente) {
+        const hojeISO = new Date().toISOString().split('T')[0]
+        const { error: contaError } = await supabase.from('contas').insert({
+          familia_id: familiaId,
+          nome: 'Conta Corrente',
+          tipo: 'corrente',
+          saldo_inicial: !isNaN(saldoConta) && saldoConta > 0 ? saldoConta : 0,
+          // Marco: a partir desta data o saldo anda sozinho, somando receitas e
+          // subtraindo o que sai da conta. Sem a data, lançamentos antigos seriam
+          // descontados de novo de um saldo que já os considerava.
+          data_referencia: hojeISO,
+        })
+        // Falhar aqui não pode impedir o cadastro: a conta ainda pode ser criada depois em
+        // Movimentos > Conta corrente. Mas registra, porque é sintoma de RLS faltando.
+        if (contaError) console.error('Erro ao criar conta corrente no cadastro:', contaError)
       }
+
+      // O saldo informado aqui NÃO vira lançamento. Ele é o marco da conta corrente,
+      // gravado logo acima. Antes virava uma receita de categoria "Ajuste de Saldo", e
+      // isso inflava as receitas do mês do cadastro: dinheiro que a pessoa já tinha
+      // aparecia como dinheiro que ela ganhou naquele mês.
 
       router.push('/dashboard')
     } catch {
@@ -355,7 +378,7 @@ export default function CadastroPage() {
 
                 <div>
                   <label style={{ display: 'block', fontSize: '10px', fontWeight: 700, color: '#5B6472', letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: '2px' }}>
-                    Já tem algum dinheiro guardado? (opcional)
+                    Quanto você tem na conta hoje? (opcional)
                   </label>
                   <input type="text" inputMode="numeric" value={saldoInicial}
                     onChange={e => {
@@ -366,7 +389,7 @@ export default function CadastroPage() {
                     placeholder="0,00"
                     style={inputStyle} onFocus={onFocusInput} onBlur={onBlurInput} />
                   <p style={{ fontSize: '9px', color: '#9CA3AF', marginTop: '2px' }}>
-                    Vira uma receita no seu primeiro dia — pode deixar em branco e lançar depois em Perfil.
+                    É o ponto de partida do seu saldo. Daqui pra frente ele se atualiza sozinho com o que você lançar.
                   </p>
                 </div>
 

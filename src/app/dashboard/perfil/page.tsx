@@ -35,6 +35,7 @@ export default function PerfilPage() {
   const [dataAjuste, setDataAjuste]               = useState(() => dataLocalISO(new Date()))
   const [salvandoAjuste, setSalvandoAjuste]       = useState(false)
   const [ajusteSalvo, setAjusteSalvo]             = useState(false)
+  const [erroAjuste, setErroAjuste]               = useState('')
   const [salvandoNome, setSalvandoNome]   = useState(false)
   const [nomeSalvo, setNomeSalvo]         = useState(false)
   const [novaSenha, setNovaSenha]         = useState('')
@@ -165,27 +166,48 @@ export default function PerfilPage() {
     return `${ano}-${mes}-${dia}`
   }
 
-  // Ajustar saldo agora é só um lançamento de receita normal — sem fórmula especial, sem campo
-  // separado. Entra em Receitas/Despesas/Economia igual qualquer outro dinheiro que você recebeu
-  // (herança, presente, ajuste de conferência, o que for).
-  async function handleRegistrarAjuste() {
+  // Corrigir saldo inicial — a única porta de saldo fora do cadastro.
+  //
+  // Antes isto se chamava "Ajustar saldo" e criava uma receita de categoria "Ajuste de
+  // Saldo": dinheiro que a pessoa já tinha entrava como dinheiro que ela ganhou no mês,
+  // inflando Receitas e Economia. Agora reescreve o marco da conta corrente — o saldo
+  // passa a ser contado a partir deste valor nesta data, e o que veio antes para de ser
+  // somado de novo.
+  //
+  // Dinheiro que entrou de verdade (presente, herança, reembolso) é receita e se lança em
+  // Movimentos. Aqui é só conferência de extrato.
+  async function handleCorrigirSaldo() {
     if (!valorAjuste || !dataAjuste) return
-    setSalvandoAjuste(true); setAjusteSalvo(false)
-    const valorNum = parseFloat(valorAjuste.replace(/\./g, '').replace(',', '.'))
-    const agora = new Date()
-    const hora = `${String(agora.getHours()).padStart(2, '0')}:${String(agora.getMinutes()).padStart(2, '0')}`
+    setSalvandoAjuste(true); setAjusteSalvo(false); setErroAjuste('')
 
-    const { error } = await supabase.from('lancamentos').insert({
-      familia_id: familiaId, user_id: userId, tipo: 'receita', valor: valorNum,
-      categoria: 'Ajuste de Saldo', membro: nome, data: dataAjuste, hora,
-      dizimar: false, fatura_paga: true,
-      descricao: 'Ajuste de saldo',
-    })
-    setSalvandoAjuste(false)
-    if (!error) {
-      setValorAjuste('')
-      setAjusteSalvo(true); setTimeout(() => setAjusteSalvo(false), 2000)
+    const valorNum = parseFloat(valorAjuste.replace(/\./g, '').replace(',', '.'))
+    if (isNaN(valorNum)) {
+      setSalvandoAjuste(false)
+      setErroAjuste('Valor inválido. Digite no formato 1.500,00.')
+      return
     }
+
+    const { data: contaCorrente } = await supabase.from('contas').select('id')
+      .eq('familia_id', familiaId).eq('tipo', 'corrente').is('empresa_id', null).maybeSingle()
+
+    const { error } = contaCorrente
+      ? await supabase.from('contas')
+          .update({ saldo_inicial: valorNum, data_referencia: dataAjuste })
+          .eq('id', contaCorrente.id)
+      : await supabase.from('contas').insert({
+          familia_id: familiaId, nome: 'Conta Corrente', tipo: 'corrente',
+          saldo_inicial: valorNum, data_referencia: dataAjuste,
+        })
+
+    setSalvandoAjuste(false)
+    // Erro aqui não pode ser silencioso: era exatamente assim que o saldo "não salvava"
+    // sem ninguém entender por quê.
+    if (error) {
+      console.error('Erro ao corrigir saldo inicial:', error)
+      setErroAjuste('Não foi possível salvar. Tente de novo.')
+      return
+    }
+    setAjusteSalvo(true); setTimeout(() => setAjusteSalvo(false), 2000)
   }
 
   function maskValorAjuste(raw: string) {
@@ -337,25 +359,28 @@ export default function PerfilPage() {
           <div className="rounded-2xl border p-4" style={{ backgroundColor: '#fff', borderColor: '#E2E8F0' }}>
             <div className="flex items-center gap-2 mb-1">
               <Wallet size={16} color="#0F172A" strokeWidth={1.75} />
-              <p className="text-sm font-semibold" style={{ color: '#0F172A' }}>Ajustar saldo</p>
+              <p className="text-sm font-semibold" style={{ color: '#0F172A' }}>Corrigir saldo inicial</p>
             </div>
             <p className="text-xs mb-3" style={{ color: '#94A3B8' }}>
-              Recebeu um presente, uma herança, ou precisa corrigir seu saldo? Isso lança uma receita normal — soma em Receitas e Economia, igual qualquer outro dinheiro que entrou.
+              Use só se o saldo mostrado no app não bater com o do seu banco. Isto reescreve o ponto de partida: a partir dessa data o saldo volta a andar sozinho com seus lançamentos. Dinheiro que entrou de verdade — presente, herança, reembolso — é receita, lance em Movimentos.
             </p>
-            <label className="block text-xs font-bold uppercase tracking-wider mb-1.5" style={{ color: '#64748B' }}>Valor (R$)</label>
+            <label className="block text-xs font-bold uppercase tracking-wider mb-1.5" style={{ color: '#64748B' }}>Saldo na data (R$)</label>
             <input type="text" inputMode="numeric" value={valorAjuste} onChange={e => maskValorAjuste(e.target.value)}
               placeholder="0,00"
               className="w-full px-4 h-11 rounded-xl border text-sm outline-none mb-3"
               style={{ borderColor: '#E2E8F0', color: '#0F172A' }} />
-            <label className="block text-xs font-bold uppercase tracking-wider mb-1.5" style={{ color: '#64748B' }}>Data</label>
+            <label className="block text-xs font-bold uppercase tracking-wider mb-1.5" style={{ color: '#64748B' }}>Conferido em</label>
             <input type="date" value={dataAjuste} onChange={e => setDataAjuste(e.target.value)}
               className="w-full px-4 h-11 rounded-xl border text-sm outline-none mb-3"
               style={{ borderColor: '#E2E8F0', color: '#0F172A' }} />
-            <button onClick={handleRegistrarAjuste} disabled={salvandoAjuste || !valorAjuste}
+            {erroAjuste && (
+              <p className="text-xs mb-3" style={{ color: '#DC2626' }}>{erroAjuste}</p>
+            )}
+            <button onClick={handleCorrigirSaldo} disabled={salvandoAjuste || !valorAjuste}
               className="w-full flex items-center justify-center gap-1.5 h-11 rounded-xl text-sm font-semibold text-white"
               style={{ backgroundColor: '#145A45', opacity: (salvandoAjuste || !valorAjuste) ? 0.6 : 1 }}>
               {ajusteSalvo ? <Check size={15} /> : <Save size={15} />}
-              {salvandoAjuste ? 'Salvando...' : ajusteSalvo ? 'Registrado' : 'Registrar receita'}
+              {salvandoAjuste ? 'Salvando...' : ajusteSalvo ? 'Saldo corrigido' : 'Corrigir saldo'}
             </button>
           </div>
 
@@ -540,29 +565,32 @@ export default function PerfilPage() {
               <div className="rounded-[20px] border p-6" style={{ backgroundColor: '#fff', borderColor: '#E2E8F0', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
                 <div className="flex items-center gap-2 mb-1">
                   <Wallet size={18} color="#0F172A" strokeWidth={1.75} />
-                  <h2 className="font-semibold" style={{ color: '#0F172A' }}>Ajustar saldo</h2>
+                  <h2 className="font-semibold" style={{ color: '#0F172A' }}>Corrigir saldo inicial</h2>
                 </div>
                 <p className="text-sm mb-5" style={{ color: '#64748B' }}>
-                  Recebeu um presente, uma herança, ou precisa corrigir seu saldo? Isso lança uma receita normal — soma em Receitas e Economia, igual qualquer outro dinheiro que entrou. Sem fórmula especial, sem campo separado.
+                  Use só se o saldo mostrado no app não bater com o do seu banco. Isto reescreve o ponto de partida do cálculo: a partir dessa data o saldo volta a andar sozinho com seus lançamentos. Dinheiro que entrou de verdade — presente, herança, reembolso — é receita e se lança em Movimentos.
                 </p>
                 <div className="grid grid-cols-2 gap-3 mb-4">
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider mb-1.5" style={{ color: '#64748B' }}>Valor (R$)</label>
+                    <label className="block text-xs font-bold uppercase tracking-wider mb-1.5" style={{ color: '#64748B' }}>Saldo na data (R$)</label>
                     <input type="text" inputMode="numeric" value={valorAjuste} onChange={e => maskValorAjuste(e.target.value)}
                       placeholder="0,00"
                       className="w-full px-4 h-12 rounded-xl border text-sm outline-none" style={{ borderColor: '#E2E8F0', color: '#0F172A' }} />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider mb-1.5" style={{ color: '#64748B' }}>Data</label>
+                    <label className="block text-xs font-bold uppercase tracking-wider mb-1.5" style={{ color: '#64748B' }}>Conferido em</label>
                     <input type="date" value={dataAjuste} onChange={e => setDataAjuste(e.target.value)}
                       className="w-full px-4 h-12 rounded-xl border text-sm outline-none" style={{ borderColor: '#E2E8F0', color: '#0F172A' }} />
                   </div>
                 </div>
-                <button onClick={handleRegistrarAjuste} disabled={salvandoAjuste || !valorAjuste}
+                {erroAjuste && (
+                  <p className="text-sm mb-3" style={{ color: '#DC2626' }}>{erroAjuste}</p>
+                )}
+                <button onClick={handleCorrigirSaldo} disabled={salvandoAjuste || !valorAjuste}
                   className="flex items-center gap-2 px-5 h-12 rounded-xl text-sm font-semibold text-white transition-opacity"
                   style={{ backgroundColor: '#145A45', opacity: (salvandoAjuste || !valorAjuste) ? 0.6 : 1 }}>
                   {ajusteSalvo ? <Check size={16} /> : <Save size={16} />}
-                  {salvandoAjuste ? 'Salvando...' : ajusteSalvo ? 'Registrado' : 'Registrar receita'}
+                  {salvandoAjuste ? 'Salvando...' : ajusteSalvo ? 'Saldo corrigido' : 'Corrigir saldo'}
                 </button>
               </div>
 

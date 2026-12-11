@@ -44,6 +44,7 @@ import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer, PieChart, Pie, Cell, RadialBarChart, RadialBar
 } from 'recharts'
+import { calcularSaldoConta } from '@/lib/saldoConta'
 
 const MESES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho',
                'Julho','Agosto','Setembro','Outubro','Novembro','Dezembro']
@@ -90,6 +91,9 @@ export default function DashboardPage() {
   const [despesasFixas, setDespesasFixas] = useState<any[]>([])
   const [orcamentosStatus, setOrcamentosStatus] = useState<any[]>([])
   const [contas, setContas]               = useState<any[]>([])
+  // `null` = não há conta corrente. Não vira 0: zero é uma afirmação sobre o dinheiro
+  // da pessoa, e "não sei" não é a mesma coisa que "você não tem nada".
+  const [saldoConta, setSaldoConta]       = useState<number | null>(null)
   const [mesesReservaConsiderados, setMesesReservaConsiderados] = useState(0)
   const [dizimista, setDizimista]     = useState(true)
   const [baseDizimo, setBaseDizimo]   = useState(0)
@@ -157,8 +161,6 @@ export default function DashboardPage() {
     if (familiaId && userId) carregarDados(familiaId, userId, novo)
   }
 
-  // Saldo em conta = saldo inicial (o que já tinha antes de usar o Finify) + tudo lançado
-  // desde a data de referência (inclusive), no contexto pessoal — bate com o saldo real do banco.
   // toISOString() converte pra UTC — no Brasil (UTC-3), isso podia empurrar "hoje" pro dia seguinte.
   function dataLocalISO(d: Date): string {
     const ano = d.getFullYear()
@@ -192,6 +194,28 @@ export default function DashboardPage() {
     const listaContas = contasData || []
     setContas(listaContas)
     const idsCartoes = new Set(listaContas.filter((c: any) => c.tipo === 'cartao_credito').map((c: any) => c.id))
+
+    // Saldo em conta: mesma conta que Movimentos faz, pelo lib/saldoConta.ts. A regra de
+    // consistência entre telas do CLAUDE.md não admite duas fórmulas de saldo no app.
+    // Busca do marco até hoje — e não só do mês exibido, como o resto desta função.
+    const contaCorrente = listaContas.find((c: any) => c.tipo === 'corrente')
+    if (!contaCorrente) {
+      setSaldoConta(null)
+    } else {
+      let qSaldo = supabase.from('lancamentos').select('tipo, valor, data, conta_id')
+        .eq('familia_id', fid).lte('data', dataLocalISO(new Date()))
+      qSaldo = ehEmpresa ? qSaldo.eq('empresa_id', ctx.empresaId) : qSaldo.is('empresa_id', null)
+      if (contaCorrente.data_referencia) {
+        qSaldo = qSaldo.gte('data', contaCorrente.data_referencia)
+      }
+      const { data: lancSaldo, error: erroSaldo } = await qSaldo
+      if (erroSaldo) {
+        console.error('Erro ao calcular saldo da conta:', erroSaldo)
+        setSaldoConta(null)
+      } else {
+        setSaldoConta(calcularSaldoConta(contaCorrente, lancSaldo || [], Array.from(idsCartoes) as string[]))
+      }
+    }
     // Compra no cartão conta como despesa NA HORA (regime de competência) — assim que você
     // passa o cartão, entra na categoria real (Alimentação, Transporte...) pro resumo do mês
     // já refletir o gasto real, sem esperar a fatura fechar/ser paga. O lançamento consolidado
@@ -436,6 +460,11 @@ export default function DashboardPage() {
                 {loading ? '...' : fmtShortOculto(resultadoExibir, ocultar)}
               </p>
               <p className="text-xs mt-1" style={{ color: 'rgba(255,255,255,0.5)' }}>Resultado do mês · {mesAtual}</p>
+              {saldoConta != null && (
+                <p className="text-xs mt-1 font-semibold" style={{ color: 'rgba(255,255,255,0.75)' }}>
+                  Saldo em conta · {loading ? '...' : fmtOculto(saldoConta, ocultar)}
+                </p>
+              )}
 
               {contextoAberto && (
                 <div style={{ position: 'absolute', top: '100%', left: 0, marginTop: '8px', width: '230px', backgroundColor: '#fff', borderRadius: '14px', border: '1px solid #E2E8F0', boxShadow: '0 12px 32px rgba(0,0,0,0.25)', zIndex: 30, overflow: 'hidden' }}>
@@ -884,9 +913,14 @@ export default function DashboardPage() {
                 <p style={{ fontSize: '13px', fontWeight: 600, color: 'rgba(255,255,255,0.45)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '10px' }}>
                   Resultado do mês
                 </p>
-                <p style={{ fontSize: '22px', fontWeight: 700, color: '#fff', letterSpacing: '-1.5px', lineHeight: 1, marginBottom: '14px' }}>
+                <p style={{ fontSize: '22px', fontWeight: 700, color: '#fff', letterSpacing: '-1.5px', lineHeight: 1, marginBottom: saldoConta != null ? '8px' : '14px' }}>
                   {loading ? '...' : fmtOculto(resultadoExibir, ocultar)}
                 </p>
+                {saldoConta != null && (
+                  <p style={{ fontSize: '13px', fontWeight: 600, color: 'rgba(255,255,255,0.75)', marginBottom: '14px' }}>
+                    Saldo em conta · {loading ? '...' : fmtOculto(saldoConta, ocultar)}
+                  </p>
+                )}
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '16px', flexWrap: 'wrap' }}>
                   {!semDados && (
                     <div style={{

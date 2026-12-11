@@ -17,6 +17,7 @@ import {
 import OrcamentosSection from './OrcamentosSection'
 import { aportarEmMeta } from '@/lib/metaAportes'
 import { calcularPosicaoMes, corComprometimento } from '@/lib/posicaoMes'
+import { calcularSaldoConta } from '@/lib/saldoConta'
 
 const MESES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho',
                'Julho','Agosto','Setembro','Outubro','Novembro','Dezembro']
@@ -155,10 +156,9 @@ export default function MovimentosPage() {
   // Saldo real da conta corrente: saldo inicial (o que já tinha antes do Finify) + tudo
   // que entrou/saiu da própria conta corrente desde a data de referência — número literal,
   // pra comparar direto com a fatura pendente, sem entrar na conta de resultado/despesas fixas.
+  // Saldo não tem mais estado de edição: ninguém digita saldo nesta tela. O número é
+  // calculado a partir do marco do cadastro e dos lançamentos.
   const [saldoContaReal, setSaldoContaReal] = useState<number | null>(null)
-  const [modalSaldoContaOpen, setModalSaldoContaOpen] = useState(false)
-  const [saldoInicialInput, setSaldoInicialInput] = useState('')
-  const [salvandoSaldoConta, setSalvandoSaldoConta] = useState(false)
   const [pagandoFatura, setPagandoFatura] = useState<string | null>(null)
   const [erroFatura, setErroFatura] = useState('')
   const [erroFaturaCartaoId, setErroFaturaCartaoId] = useState<string | null>(null)
@@ -192,8 +192,10 @@ export default function MovimentosPage() {
     if (familiaIdRef.current) carregarFaturasPendentes(familiaIdRef.current, contas)
   }, [contas])
   useEffect(() => {
+    // Depende de `lancamentos` de propósito: criar, editar, apagar ou pagar fatura
+    // recarrega a lista, e o saldo precisa acompanhar sem ninguém atualizar nada.
     if (familiaIdRef.current) carregarSaldoContaReal(familiaIdRef.current, contas)
-  }, [contas])
+  }, [contas, lancamentos])
   useEffect(() => {
     // Trocou de mês ou de filtro: volta pro estado recolhido padrão.
     setSemanaOverride({})
@@ -429,57 +431,37 @@ export default function MovimentosPage() {
     setFaturasPendentes(totais)
   }
 
-  // Saldo da conta = exatamente o número que você digitar, sem somar nenhum lançamento.
-  // Simples assim de propósito — você atualiza esse valor quando quiser (olhando o extrato
-  // real do banco), e a gente só compara ele direto com a fatura pendente.
+  // Saldo da conta = o marco informado no cadastro mais tudo que entrou, menos tudo que
+  // saiu de verdade desde então. Deixou de ser um número digitado que envelhece até alguém
+  // lembrar de corrigir: lançar uma despesa ou pagar uma fatura já mexe nele.
+  //
+  // A conta mora em lib/saldoConta.ts porque o Dashboard precisa chegar no mesmo número
+  // (regra de consistência entre telas do CLAUDE.md).
+  //
+  // Busca do marco até hoje, e não só do mês visível como a lista da tela: senão o saldo
+  // mudaria a cada vez que o usuário navegasse para um mês anterior.
   async function carregarSaldoContaReal(fid: string, listaContas: any[]) {
     const contaCorrente = listaContas.find((c: any) => c.tipo === 'corrente')
-    if (!contaCorrente || contaCorrente.saldo_inicial == null) { setSaldoContaReal(null); return }
-    setSaldoContaReal(Number(contaCorrente.saldo_inicial))
-  }
+    if (!contaCorrente) { setSaldoContaReal(null); return }
 
-  // Cria a conta corrente se ela ainda não existir.
-  //
-  // Nada no app criava uma conta do tipo 'corrente' — oito lugares procuravam por ela e
-  // nenhum a inseria. As contas que existem hoje foram criadas direto no banco. Quem se
-  // cadastra depois fica sem: não consegue definir o saldo, não consegue pagar fatura de
-  // cartão, e nada vem pré-selecionado em "Pago com". Esta função salvava em silêncio
-  // quando não achava a conta, então o usuário digitava o saldo e nada acontecia.
-  async function handleSalvarSaldoConta() {
-    if (!saldoInicialInput) return
-    setSalvandoSaldoConta(true)
-    const saldo = Number(saldoInicialInput.replace(',', '.'))
-    if (isNaN(saldo)) { setSalvandoSaldoConta(false); return }
+    const idsCartoes = listaContas.filter((c: any) => c.tipo === 'cartao_credito').map((c: any) => c.id)
 
-    const contaCorrente = contas.find(c => c.tipo === 'corrente')
-    const { data: contaSalva, error } = contaCorrente
-      ? await supabase.from('contas')
-          .update({ saldo_inicial: saldo }).eq('id', contaCorrente.id).select().single()
-      : await supabase.from('contas').insert({
-          familia_id: familiaIdRef.current,
-          empresa_id: contextoAtivo.tipo === 'empresa' ? contextoAtivo.empresaId : null,
-          nome: 'Conta Corrente', tipo: 'corrente', saldo_inicial: saldo,
-        }).select().single()
-
-    if (!error && contaSalva) {
-      const novasContas = contaCorrente
-        ? contas.map(c => c.id === contaCorrente.id ? contaSalva : c)
-        : [...contas, contaSalva]
-      setContas(novasContas)
-      if (!contaCorrente) setContaSelecionadaId(contaSalva.id)
-      await carregarSaldoContaReal(familiaIdRef.current, novasContas)
-      await carregarFaturasPendentes(familiaIdRef.current, novasContas)
-      setModalSaldoContaOpen(false)
-    } else {
-      console.error('Erro ao salvar saldo da conta:', error)
+    let query = supabase.from('lancamentos').select('tipo, valor, data, conta_id')
+      .eq('familia_id', fid).lte('data', dataLocalISO(new Date()))
+    query = contextoAtivo.tipo === 'empresa' && contextoAtivo.empresaId
+      ? query.eq('empresa_id', contextoAtivo.empresaId)
+      : query.is('empresa_id', null)
+    if (contaCorrente.data_referencia) {
+      query = query.gte('data', contaCorrente.data_referencia)
     }
-    setSalvandoSaldoConta(false)
-  }
 
-  function abrirModalSaldoConta() {
-    const contaCorrente = contas.find(c => c.tipo === 'corrente')
-    setSaldoInicialInput(contaCorrente?.saldo_inicial != null ? String(contaCorrente.saldo_inicial) : '')
-    setModalSaldoContaOpen(true)
+    const { data, error } = await query
+    if (error) {
+      console.error('Erro ao calcular saldo da conta:', error)
+      setSaldoContaReal(null)
+      return
+    }
+    setSaldoContaReal(calcularSaldoConta(contaCorrente, data || [], idsCartoes))
   }
 
   async function handleCriarCartao() {
@@ -1175,19 +1157,19 @@ export default function MovimentosPage() {
       })
     }
 
-    // Conta corrente: sem ela não dá pra pagar fatura nem comparar saldo, e até
-    // pouco tempo atrás não havia como criar uma pelo app.
+    // Saldo: aqui é só informação, não tarefa. Toda família nasce com conta corrente e o
+    // saldo anda sozinho pelos lançamentos — não sobrou nada pra alguém "definir" na mão.
     const contaCorrente = contas.find((c: any) => c.tipo === 'corrente')
     itens.push({
       key: 'conta',
       Icon: Wallet,
-      titulo: 'Conta corrente',
-      valor: contaCorrente ? fmt(Number(contaCorrente.saldo_inicial) || 0) : 'não cadastrada',
-      detalhe: contaCorrente ? 'saldo informado' : 'informe o saldo para começar',
+      titulo: 'Saldo em conta',
+      valor: saldoContaReal != null ? fmt(saldoContaReal) : 'indisponível',
+      detalhe: saldoContaReal != null
+        ? 'atualizado pelos seus lançamentos'
+        : 'conta corrente não encontrada',
       alerta: !contaCorrente,
       pendente: false,
-      acao: abrirModalSaldoConta,
-      rotulo: contaCorrente ? 'Alterar' : 'Criar',
     })
     return itens
   })()
@@ -1327,26 +1309,10 @@ export default function MovimentosPage() {
           <span style={{ fontSize: isMob ? '13px' : '15px', fontWeight: 700, color: '#0B3B2E', letterSpacing: '-0.2px' }}>Faturas de Cartão</span>
         </div>
 
-        {/* Saldo real da conta corrente vs. fatura pendente — número literal e direto. */}
+        {/* Saldo calculado da conta vs. fatura pendente. */}
         {(() => {
           const contaCorrente = contas.find((c: any) => c.tipo === 'corrente')
-          if (!contaCorrente) return null
-          if (saldoContaReal === null) {
-            return (
-              <button onClick={abrirModalSaldoConta} style={{
-                width: '100%', textAlign: 'left', backgroundColor: '#F8FAFC', border: '1px dashed #CBD5E1',
-                borderRadius: isMob ? '14px' : '16px', padding: isMob ? '14px' : '18px',
-                marginBottom: '10px', cursor: 'pointer',
-              }}>
-                <span style={{ fontSize: '13px', fontWeight: 600, color: '#334155' }}>
-                  Definir saldo da conta
-                </span>
-                <p style={{ fontSize: '11.5px', color: '#94A3B8', margin: '4px 0 0' }}>
-                  Configure o saldo inicial pra comparar direto com a fatura pendente do cartão.
-                </p>
-              </button>
-            )
-          }
+          if (!contaCorrente || saldoContaReal === null) return null
           const excedidoConta = saldoContaReal < totalFaturasPendentes
           return (
             <div style={{
@@ -1358,9 +1324,6 @@ export default function MovimentosPage() {
                 <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                   Saldo em conta vs. fatura
                 </span>
-                <button onClick={abrirModalSaldoConta} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94A3B8', display: 'flex' }}>
-                  <Pencil size={13} strokeWidth={2} />
-                </button>
               </div>
               <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
                 <span style={{ fontSize: isMob ? '13px' : '14px', fontWeight: 700, color: '#0F172A' }}>
@@ -1573,10 +1536,9 @@ export default function MovimentosPage() {
             <span style={{ fontSize: isMob ? '13px' : '13.5px', fontWeight: 600, color: '#fff', fontVariantNumeric: 'tabular-nums' }}>{fmt(posicao.aSairDaConta)}</span>
           </div>
           {posicao.sobraDepois === null ? (
-            <button onClick={abrirModalSaldoConta}
-              style={{ padding: 0, background: 'none', border: 'none', cursor: 'pointer', fontSize: isMob ? '12.5px' : '13px', fontWeight: 600, color: '#58D68D', textDecoration: 'underline' }}>
-              Definir saldo da conta para comparar
-            </button>
+            <span style={{ fontSize: isMob ? '12.5px' : '13px', color: 'rgba(255,255,255,0.72)' }}>
+              Saldo indisponível — conta corrente não encontrada.
+            </span>
           ) : (
             <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '12px' }}>
               <span style={{ fontSize: isMob ? '12.5px' : '13px', fontWeight: 600, color: posicao.saldoInsuficiente ? '#FCA5A5' : '#58D68D' }}>
@@ -1624,10 +1586,14 @@ export default function MovimentosPage() {
                   {p.valor} · {p.detalhe}
                 </span>
               </span>
-              <button onClick={p.acao ? p.acao : () => setPainelAberto(esteAberto ? null : p.painel)} className="df-new-btn"
-                style={{ padding: '7px 13px', border: `1.5px solid ${p.alerta ? '#FDBA74' : '#E5E7EB'}`, borderRadius: '10px', backgroundColor: '#fff', cursor: 'pointer', fontSize: '12px', fontWeight: 600, color: p.alerta ? '#92400E' : '#374151', flexShrink: 0 }}>
-                {p.rotulo ? p.rotulo : esteAberto ? 'Fechar' : 'Ver'}
-              </button>
+              {/* Item só informativo (sem ação e sem painel) não ganha botão: um botão
+                  que não leva a lugar nenhum é pior do que botão nenhum. */}
+              {(p.acao || p.painel) && (
+                <button onClick={p.acao ? p.acao : () => setPainelAberto(esteAberto ? null : p.painel)} className="df-new-btn"
+                  style={{ padding: '7px 13px', border: `1.5px solid ${p.alerta ? '#FDBA74' : '#E5E7EB'}`, borderRadius: '10px', backgroundColor: '#fff', cursor: 'pointer', fontSize: '12px', fontWeight: 600, color: p.alerta ? '#92400E' : '#374151', flexShrink: 0 }}>
+                  {p.rotulo ? p.rotulo : esteAberto ? 'Fechar' : 'Ver'}
+                </button>
+              )}
             </div>
           )
         })}
@@ -2767,36 +2733,6 @@ export default function MovimentosPage() {
         </div>
       )}
 
-      {/* Modal Saldo em Conta */}
-      {modalSaldoContaOpen && (
-        <div onClick={e => { if (e.target === e.currentTarget) setModalSaldoContaOpen(false) }}
-          style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'flex', alignItems: isMobile ? 'flex-end' : 'center', justifyContent: 'center', backgroundColor: 'rgba(15,23,42,0.5)' }}>
-          <div style={{ width: isMobile ? '100%' : '380px', backgroundColor: '#fff', borderRadius: isMobile ? '28px 28px 0 0' : '20px', padding: '24px' }}>
-            {isMobile && <div style={{ width: '40px', height: '4px', borderRadius: '2px', backgroundColor: '#E2E8F0', margin: '-8px auto 16px' }} />}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-              <h2 style={{ fontSize: '16px', fontWeight: 700, color: '#0F172A', margin: 0 }}>
-                {contas.some((c: any) => c.tipo === 'corrente') ? 'Saldo da conta' : 'Criar conta corrente'}
-              </h2>
-              <button onClick={() => setModalSaldoContaOpen(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94A3B8' }}>
-                <X size={20} strokeWidth={2} />
-              </button>
-            </div>
-            <p style={{ fontSize: '12px', color: '#64748B', margin: '0 0 16px', lineHeight: 1.4 }}>
-              Digite quanto você tem na conta agora, olhando o extrato real do banco. É esse número,
-              exatamente como digitado, que vai ser comparado com a fatura pendente do cartão — sem
-              somar nem subtrair nenhum lançamento automaticamente. Atualize aqui sempre que quiser.
-            </p>
-            <p style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>Saldo atual</p>
-            <input type="text" inputMode="decimal" value={saldoInicialInput} onChange={e => setSaldoInicialInput(e.target.value)}
-              placeholder="Ex: 4922,75"
-              style={{ width: '100%', height: '44px', padding: '0 14px', borderRadius: '12px', border: '1px solid #E2E8F0', fontSize: '14px', color: '#0F172A', outline: 'none', boxSizing: 'border-box', marginBottom: '16px' }} />
-            <button onClick={handleSalvarSaldoConta} disabled={salvandoSaldoConta || !saldoInicialInput}
-              style={{ width: '100%', height: '46px', borderRadius: '12px', border: 'none', backgroundColor: '#0E3B2E', color: '#fff', fontSize: '14px', fontWeight: 600, cursor: salvandoSaldoConta || !saldoInicialInput ? 'not-allowed' : 'pointer', opacity: salvandoSaldoConta || !saldoInicialInput ? 0.6 : 1 }}>
-              {salvandoSaldoConta ? 'Salvando...' : 'Salvar'}
-            </button>
-          </div>
-        </div>
-      )}
     </>
   )
 }
