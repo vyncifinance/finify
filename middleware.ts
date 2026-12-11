@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import { telaAtiva } from '@/lib/telasAtivas'
 
 export async function middleware(request: NextRequest) {
   const pathname = request.nextUrl.pathname
@@ -42,6 +43,14 @@ export async function middleware(request: NextRequest) {
   // real de dados está nas policies de RLS (is_admin_consultor()).
   if (isConsultor && user?.email !== 'hudson.fix@gmail.com') {
     console.log('[middleware] → acesso negado a /consultor, redirecionando para dashboard')
+    return NextResponse.redirect(new URL('/dashboard', request.url))
+  }
+
+  // Tela desligada (lib/telasAtivas.ts): volta pro Dashboard antes de renderizar.
+  // Bloquear aqui, e não dentro da página, evita o flash da tela desligada aparecendo
+  // por um instante — e cobre quem tem link salvo ou o PWA apontando pra ela.
+  if (user && isDashboard && !telaAtiva(pathname)) {
+    console.log('[middleware] → tela desligada, voltando pro dashboard')
     return NextResponse.redirect(new URL('/dashboard', request.url))
   }
 

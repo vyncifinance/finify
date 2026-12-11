@@ -5,12 +5,17 @@ export const dynamic = 'force-dynamic'
 import { useEffect, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase'
+import { telaAtiva } from '@/lib/telasAtivas'
 import {
   LayoutDashboard, ArrowLeftRight, Target, User, LogOut, Menu, ChevronLeft, ChevronRight, TrendingUp, Eye, EyeOff, Route, HelpCircle, CalendarClock, FileUp
 } from 'lucide-react'
 
-// Portal (desktop, acessado pelo computador) — sidebar completa
-const NAV = [
+// Portal (desktop, acessado pelo computador) — sidebar completa.
+//
+// As duas listas abaixo seguem completas de propósito: quem decide o que aparece
+// é lib/telasAtivas.ts, filtrado logo abaixo. Assim religar uma tela não exige
+// lembrar de recadastrar ícone e rótulo em dois lugares.
+const NAV_TODAS = [
   { href: '/dashboard',               icon: LayoutDashboard, label: 'Dashboard'     },
   { href: '/dashboard/linha-do-tempo',icon: Route,           label: 'Linha do Tempo'},
   { href: '/dashboard/movimentos',    icon: ArrowLeftRight,  label: 'Movimentos'    },
@@ -22,7 +27,7 @@ const NAV = [
 ]
 
 // Aplicativo (PWA mobile) — bottom nav com sua própria lista, independente do Portal
-const NAV_MOBILE = [
+const NAV_MOBILE_TODAS = [
   { href: '/dashboard',               icon: LayoutDashboard, label: 'Dashboard'     },
   { href: '/dashboard/movimentos',    icon: ArrowLeftRight,  label: 'Movimentos'    },
   { href: '/dashboard/importar',      icon: FileUp,          label: 'Extrato'       },
@@ -31,6 +36,9 @@ const NAV_MOBILE = [
   { href: '/dashboard/investimentos', icon: TrendingUp,      label: 'Investimentos' },
   { href: '/dashboard/perfil',        icon: User,            label: 'Perfil'        },
 ]
+
+const NAV        = NAV_TODAS.filter(item => telaAtiva(item.href))
+const NAV_MOBILE = NAV_MOBILE_TODAS.filter(item => telaAtiva(item.href))
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const [nome, setNome]           = useState('')
