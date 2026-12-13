@@ -7,7 +7,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase'
 import { telaAtiva } from '@/lib/telasAtivas'
 import {
-  LayoutDashboard, ArrowLeftRight, Target, User, LogOut, Menu, ChevronLeft, ChevronRight, TrendingUp, Eye, EyeOff, Route, HelpCircle, CalendarClock, FileUp, Lock
+  LayoutDashboard, ArrowLeftRight, Target, User, LogOut, Menu, ChevronLeft, ChevronRight, TrendingUp, Eye, EyeOff, Route, HelpCircle, CalendarClock, FileUp, Lock, Clock
 } from 'lucide-react'
 
 // Estado de acesso da família, vindo da RPC meu_acesso() do Supabase.
@@ -21,6 +21,70 @@ function formatarData(iso: string | null): string {
   if (!iso) return ''
   const [a, m, d] = iso.split('-')
   return `${d}/${m}/${a}`
+}
+
+/** Dias até o vencimento, contados no fuso local. Negativo = já venceu. */
+function diasAte(iso: string | null): number | null {
+  if (!iso) return null
+  const [a, m, d] = iso.split('-').map(Number)
+  const alvo = new Date(a, m - 1, d)
+  const hoje = new Date()
+  hoje.setHours(0, 0, 0, 0)
+  return Math.round((alvo.getTime() - hoje.getTime()) / 86400000)
+}
+
+/**
+ * Quando mostrar o aviso de vencimento durante o acesso ATIVO.
+ *
+ * Trial aparece sempre: a pessoa precisa saber desde o primeiro dia que há um
+ * prazo, senão no dia 35 ela é pega de surpresa e a conversa começa no pior
+ * momento possível — com ela irritada.
+ *
+ * Consultoria, cortesia e assinatura só aparecem na reta final. Um aviso
+ * permanente de "faltam 300 dias" não informa nada e vira ruído que a pessoa
+ * aprende a ignorar — aí quando faltarem 5 dias ela também não vê.
+ */
+function deveAvisar(acesso: Acesso, dias: number | null): boolean {
+  if (acesso.estado !== 'ativo' || dias === null) return false
+  if (dias > 3650) return false            // cortesia sem prazo (2099)
+  if (acesso.origem === 'trial') return true
+  return dias <= 15
+}
+
+function AvisoPrazo({ acesso }: { acesso: Acesso }) {
+  const dias = diasAte(acesso.acesso_ate)
+  if (!deveAvisar(acesso, dias)) return null
+
+  const urgente = (dias as number) <= 7
+  const rotulo = acesso.origem === 'trial' ? 'Teste gratuito'
+    : acesso.origem === 'consultoria' ? 'Consultoria'
+    : acesso.origem === 'assinatura' ? 'Assinatura' : 'Acesso'
+
+  const quanto = dias === 0 ? 'termina hoje'
+    : dias === 1 ? 'termina amanhã'
+    : `${dias} dias restantes`
+
+  return (
+    <div className="no-print flex items-center gap-2.5 px-4 py-2"
+      style={{
+        backgroundColor: urgente ? '#FFFBEB' : '#F0FDF4',
+        borderBottom: `1px solid ${urgente ? '#FDE68A' : '#D1FAE5'}`,
+      }}>
+      <Clock size={13} strokeWidth={2} color={urgente ? '#B45309' : '#2FB36A'} className="flex-shrink-0" />
+      <p className="flex-1 min-w-0 truncate"
+        style={{ fontSize: '12px', fontWeight: 500, color: urgente ? '#92400E' : '#145A45' }}>
+        <span style={{ fontWeight: 700 }}>{rotulo}</span>
+        {' · '}{quanto}
+        <span style={{ opacity: 0.7 }}>{' · até '}{formatarData(acesso.acesso_ate)}</span>
+      </p>
+      {urgente && (
+        <a href="/renovar" className="flex-shrink-0"
+          style={{ fontSize: '11.5px', fontWeight: 700, color: '#92400E', textDecoration: 'underline', textUnderlineOffset: '2px' }}>
+          Continuar usando
+        </a>
+      )}
+    </div>
+  )
 }
 
 /** Fim da janela de somente-leitura: 30 dias depois do vencimento. */
@@ -154,6 +218,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <div className="lg:hidden flex flex-col min-h-screen" style={{ backgroundColor: '#F8FAFC' }}>
         <main className="flex-1 overflow-y-auto pb-20">
           {acesso?.estado === 'leitura' && <BannerLeitura acesso={acesso} />}
+          {acesso?.estado === 'ativo'   && <AvisoPrazo acesso={acesso} />}
           {children}
         </main>
         <nav className="fixed bottom-0 left-0 right-0 z-50 border-t"
@@ -307,6 +372,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
           <main className="flex-1 overflow-y-auto" data-ocultar={ocultarValores ? 'true' : 'false'}>
             {acesso?.estado === 'leitura' && <BannerLeitura acesso={acesso} />}
+            {acesso?.estado === 'ativo'   && <AvisoPrazo acesso={acesso} />}
             {children}
           </main>
         </div>

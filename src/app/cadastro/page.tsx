@@ -342,6 +342,13 @@ export default function CadastroPage() {
                   </div>
                 )}
 
+                {/* Saldo inicial só existe para quem CRIA a família.
+                    O valor é o ponto de partida da conta corrente da casa, e a
+                    casa tem uma conta só. Quem entra por convite cai numa
+                    família que já tem a dela, então o número digitado aqui era
+                    descartado em silêncio — a pessoa informava um saldo e ele
+                    simplesmente não aparecia em lugar nenhum. */}
+                {modo === 'criar' && (
                 <div>
                   <label style={{ display: 'block', fontSize: '10px', fontWeight: 700, color: '#5B6472', letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: '2px' }}>
                     Quanto você tem na conta hoje? (opcional)
@@ -355,9 +362,10 @@ export default function CadastroPage() {
                     placeholder="0,00"
                     style={inputStyle} onFocus={onFocusInput} onBlur={onBlurInput} />
                   <p style={{ fontSize: '9px', color: '#9CA3AF', marginTop: '2px' }}>
-                    É o ponto de partida do seu saldo. Daqui pra frente ele se atualiza sozinho com o que você lançar.
+                    É o ponto de partida do saldo da família. Daqui pra frente ele se atualiza sozinho com o que vocês lançarem.
                   </p>
                 </div>
+                )}
 
                 {erro && (
                   <div style={{ backgroundColor: '#FEF2F2', border: '1px solid #FECACA', borderRadius: '10px', padding: '9px 13px', fontSize: '12.5px', color: '#DC2626' }}>
