@@ -7,8 +7,61 @@ import { usePathname, useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase'
 import { telaAtiva } from '@/lib/telasAtivas'
 import {
-  LayoutDashboard, ArrowLeftRight, Target, User, LogOut, Menu, ChevronLeft, ChevronRight, TrendingUp, Eye, EyeOff, Route, HelpCircle, CalendarClock, FileUp
+  LayoutDashboard, ArrowLeftRight, Target, User, LogOut, Menu, ChevronLeft, ChevronRight, TrendingUp, Eye, EyeOff, Route, HelpCircle, CalendarClock, FileUp, Lock
 } from 'lucide-react'
+
+// Estado de acesso da família, vindo da RPC meu_acesso() do Supabase.
+//
+// Esta checagem é só UX: ela evita renderizar telas de escrita para quem não
+// pode escrever. A trava de verdade está nas policies de RLS — se esta tela
+// falhar ou alguém chamar a API direto, o banco recusa do mesmo jeito.
+type Acesso = { estado: 'ativo' | 'leitura' | 'bloqueado'; acesso_ate: string | null; origem: string | null }
+
+function formatarData(iso: string | null): string {
+  if (!iso) return ''
+  const [a, m, d] = iso.split('-')
+  return `${d}/${m}/${a}`
+}
+
+/** Fim da janela de somente-leitura: 30 dias depois do vencimento. */
+function fimDaLeitura(iso: string | null): string {
+  if (!iso) return ''
+  const d = new Date(iso + 'T12:00:00')
+  d.setDate(d.getDate() + 30)
+  return formatarData(d.toISOString().slice(0, 10))
+}
+
+function BannerLeitura({ acesso }: { acesso: Acesso }) {
+  const motivo = acesso.origem === 'consultoria'
+    ? 'Sua consultoria terminou'
+    : acesso.origem === 'trial'
+      ? 'Seu período de teste terminou'
+      : 'Seu acesso venceu'
+
+  return (
+    <div className="no-print flex items-center gap-3 px-4 py-3"
+      style={{ backgroundColor: '#FFFBEB', borderBottom: '1px solid #FDE68A' }}>
+      <Lock size={16} strokeWidth={2} color="#B45309" className="flex-shrink-0" />
+      <div className="flex-1 min-w-0">
+        <p style={{ fontSize: '12.5px', fontWeight: 600, color: '#92400E', letterSpacing: '-0.1px' }}>
+          {motivo} em {formatarData(acesso.acesso_ate)} — seus dados estão salvos, mas não dá para lançar nem editar.
+        </p>
+        <p style={{ fontSize: '11px', color: '#B45309', marginTop: '1px' }}>
+          Você pode consultar e exportar até {fimDaLeitura(acesso.acesso_ate)}.
+        </p>
+      </div>
+      <a href="/renovar"
+        className="flex-shrink-0 px-3.5 py-2 rounded-xl transition-all"
+        style={{
+          background: 'linear-gradient(135deg, #07271F 0%, #145A45 100%)',
+          color: '#fff', fontSize: '12px', fontWeight: 600, textDecoration: 'none',
+          boxShadow: '0 2px 8px rgba(11,59,46,0.25)',
+        }}>
+        Reativar
+      </a>
+    </div>
+  )
+}
 
 // Portal (desktop, acessado pelo computador) — sidebar completa.
 //
@@ -48,6 +101,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const supabase = createClient()
 
   const [ocultarValores, setOcultarValores] = useState(false)
+  const [acesso, setAcesso] = useState<Acesso | null>(null)
 
   useEffect(() => {
     const saved = localStorage.getItem('finify_ocultar_valores')
@@ -69,6 +123,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         .from('profiles').select('nome, familias(nome)')
         .eq('id', session.user.id).single()
       if (profile) setNome(profile.nome || '')
+
+      // Uma chamada só devolve estado, vencimento e origem.
+      const { data: acessoData } = await supabase.rpc('meu_acesso').maybeSingle()
+      if (acessoData) {
+        const a = acessoData as Acesso
+        setAcesso(a)
+        // Bloqueado não vê o dashboard. replace() em vez de push() para o
+        // botão voltar não devolver a pessoa a uma tela que ela não pode usar.
+        if (a.estado === 'bloqueado') router.replace('/renovar')
+      }
     }
     buscar()
   }, [])
@@ -89,6 +153,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       {/* ── MOBILE ── */}
       <div className="lg:hidden flex flex-col min-h-screen" style={{ backgroundColor: '#F8FAFC' }}>
         <main className="flex-1 overflow-y-auto pb-20">
+          {acesso?.estado === 'leitura' && <BannerLeitura acesso={acesso} />}
           {children}
         </main>
         <nav className="fixed bottom-0 left-0 right-0 z-50 border-t"
@@ -241,6 +306,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </button>
           </div>
           <main className="flex-1 overflow-y-auto" data-ocultar={ocultarValores ? 'true' : 'false'}>
+            {acesso?.estado === 'leitura' && <BannerLeitura acesso={acesso} />}
             {children}
           </main>
         </div>

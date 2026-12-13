@@ -15,11 +15,7 @@ const C = {
   mist:    '#F7F8FA',
 }
 
-function gerarCodigo(nomeFamilia: string): string {
-  const prefixo = nomeFamilia.trim().substring(0, 3).toUpperCase().replace(/\s/g, 'X')
-  const numero  = Math.floor(1000 + Math.random() * 9000)
-  return `${prefixo}-${numero}`
-}
+// O código de convite agora é gerado em /api/cadastro, com service role.
 
 export default function CadastroPage() {
   const [modo, setModo]           = useState<'criar' | 'entrar'>('criar')
@@ -57,76 +53,46 @@ export default function CadastroPage() {
     setLoading(true)
 
     try {
-      const { data: authData, error: authError } = await supabase.auth.signUp({
-        email, password: senha, options: { data: { nome } },
+      // O cadastro passa pelo servidor, não pelo navegador.
+      //
+      // Antes isto era feito aqui: signUp, insert em `familias` e busca por
+      // codigo_convite direto do cliente. Só funcionava porque `familias`
+      // tinha uma policy de SELECT pública — que expunha TODOS os códigos de
+      // convite para qualquer pessoa com a anon key, que está no bundle.
+      // Agora quem faz isso é /api/cadastro, com service role, e o cliente
+      // só faz login depois.
+      const resp = await fetch('/api/cadastro', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nome: nome.trim(),
+          email: email.trim(),
+          senha,
+          modo,
+          nomeFamilia: nomeFamilia.trim(),
+          codigoConvite: codigoConvite.trim(),
+          saldoInicial,
+        }),
       })
-      if (authError) { setErro(authError.message); return }
-      if (!authData.user) { setErro('Erro ao criar conta.'); return }
 
-      let familiaId: string
+      const resultado = await resp.json().catch(() => ({}))
 
-      if (modo === 'criar') {
-        const codigo = gerarCodigo(nomeFamilia)
-        const { data: familia, error: familiaError } = await supabase
-          .from('familias').insert({ nome: nomeFamilia.trim(), codigo_convite: codigo })
-          .select('id').single()
-        if (familiaError) { setErro('Erro ao criar família.'); return }
-        familiaId = familia.id
-      } else {
-        const { data: familia, error: familiaError } = await supabase
-          .from('familias').select('id')
-          .eq('codigo_convite', codigoConvite.trim().toUpperCase()).single()
-        if (familiaError || !familia) {
-          setErro('Código de convite inválido. Verifique com o administrador da família.')
-          return
-        }
-        familiaId = familia.id
+      if (!resp.ok) {
+        setErro(resultado?.error || 'Erro ao criar a conta. Tente novamente.')
+        return
       }
 
-      const { error: profileError } = await supabase
-        .from('profiles').upsert({ id: authData.user.id, nome: nome.trim(), email, familia_id: familiaId })
-      if (profileError) { setErro('Erro ao salvar perfil.'); return }
+      // A rota cria o usuário mas não a sessão. O login é aqui — e funciona
+      // mesmo com o cadastro público desligado no Supabase, porque entrar e
+      // se cadastrar são permissões diferentes.
+      const { error: loginError } = await supabase.auth.signInWithPassword({
+        email: email.trim(), password: senha,
+      })
 
-      // Toda família nasce com uma conta corrente, nem que seja com saldo zero.
-      //
-      // Sem ela o usuário trava em coisas que não parecem ter relação com conta nenhuma:
-      // "Pagar fatura" recusa, o comparativo de saldo não aparece e nada vem pré-selecionado
-      // em "Pago com". Nada no app criava essa conta até aqui — as que existiam foram
-      // inseridas direto no banco, então todo mundo que se cadastrou pelo app ficou sem.
-      //
-      // Quem entra por código de convite cai numa família que provavelmente já tem a dela,
-      // por isso só cria se ainda não existir. O saldo digitado no cadastro, quando houver,
-      // já nasce aqui — assim o número aparece na tela sem precisar reinformar.
-      const saldoConta = saldoInicial.trim()
-        ? parseFloat(saldoInicial.replace(/\./g, '').replace(',', '.'))
-        : 0
-
-      const { data: contaCorrenteExistente } = await supabase
-        .from('contas').select('id')
-        .eq('familia_id', familiaId).eq('tipo', 'corrente').is('empresa_id', null)
-        .maybeSingle()
-
-      if (!contaCorrenteExistente) {
-        const hojeISO = new Date().toISOString().split('T')[0]
-        const { error: contaError } = await supabase.from('contas').insert({
-          familia_id: familiaId,
-          nome: 'Conta Corrente',
-          tipo: 'corrente',
-          saldo_inicial: !isNaN(saldoConta) && saldoConta > 0 ? saldoConta : 0,
-          // Marco: a partir desta data o saldo anda sozinho, somando receitas e
-          // subtraindo o que sai da conta. Sem a data, lançamentos antigos seriam
-          // descontados de novo de um saldo que já os considerava.
-          data_referencia: hojeISO,
-        })
-        // Falhar aqui não pode impedir o cadastro: a conta ainda pode ser criada depois em
-        // Movimentos > Conta corrente. Mas registra, porque é sintoma de RLS faltando.
-        if (contaError) console.error('Erro ao criar conta corrente no cadastro:', contaError)
+      if (loginError) {
+        setErro('Conta criada, mas não foi possível entrar. Tente fazer login.')
+        return
       }
-
-      // O saldo informado aqui NÃO vira lançamento. Ele é o marco da conta corrente,
-      // gravado logo acima. Antes virava uma receita de categoria "Ajuste de Saldo", e
-      // isso inflava as receitas do mês do cadastro: dinheiro que a pessoa já tinha
-      // aparecia como dinheiro que ela ganhou naquele mês.
 
       router.push('/dashboard')
     } catch {

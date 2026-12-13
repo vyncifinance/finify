@@ -32,8 +32,12 @@ export async function middleware(request: NextRequest) {
   const isConsultor = pathname.startsWith('/consultor')
   const isLogin     = pathname === '/'
   const isCadastro  = pathname === '/cadastro'
+  // /renovar é para quem ESTÁ logado e perdeu o acesso. Visitante não tem o
+  // que fazer lá, e quem está logado não pode ser mandado para o dashboard
+  // (era de lá que ele acabou de ser expulso).
+  const isRenovar   = pathname === '/renovar'
 
-  if (!user && (isDashboard || isConsultor)) {
+  if (!user && (isDashboard || isConsultor || isRenovar)) {
     console.log('[middleware] → redirecionando para login')
     return NextResponse.redirect(new URL('/', request.url))
   }
