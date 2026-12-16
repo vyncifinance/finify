@@ -1,6 +1,7 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import { telaAtiva } from '@/lib/telasAtivas'
+import { ehConsultorAdmin } from '@/lib/consultor'
 
 export async function middleware(request: NextRequest) {
   const pathname = request.nextUrl.pathname
@@ -42,10 +43,10 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL('/', request.url))
   }
 
-  // Área do consultor: travada exclusivamente ao seu e-mail.
+  // Área do consultor: travada exclusivamente ao e-mail do consultor admin.
   // A checagem aqui é só UX (evita renderizar a tela) — a proteção
   // real de dados está nas policies de RLS (is_admin_consultor()).
-  if (isConsultor && user?.email !== 'hudson.fix@gmail.com') {
+  if (isConsultor && !ehConsultorAdmin(user?.email)) {
     console.log('[middleware] → acesso negado a /consultor, redirecionando para dashboard')
     return NextResponse.redirect(new URL('/dashboard', request.url))
   }

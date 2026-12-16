@@ -6,8 +6,9 @@ import { useEffect, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase'
 import { telaAtiva } from '@/lib/telasAtivas'
+import { ehConsultorAdmin } from '@/lib/consultor'
 import {
-  LayoutDashboard, ArrowLeftRight, Target, User, LogOut, Menu, ChevronLeft, ChevronRight, TrendingUp, Eye, EyeOff, Route, HelpCircle, CalendarClock, FileUp, Lock, Clock
+  LayoutDashboard, ArrowLeftRight, Target, User, LogOut, Menu, ChevronLeft, ChevronRight, TrendingUp, Eye, EyeOff, Route, HelpCircle, CalendarClock, FileUp, Lock, Clock, ShieldCheck
 } from 'lucide-react'
 
 // Estado de acesso da família, vindo da RPC meu_acesso() do Supabase.
@@ -166,6 +167,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   const [ocultarValores, setOcultarValores] = useState(false)
   const [acesso, setAcesso] = useState<Acesso | null>(null)
+  // Atalho para o painel de consultoria: só para o consultor admin.
+  // A trava real é o middleware + RLS; isto só decide se o item aparece.
+  const [ehAdmin, setEhAdmin] = useState(false)
 
   useEffect(() => {
     const saved = localStorage.getItem('finify_ocultar_valores')
@@ -183,6 +187,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     async function buscar() {
       const { data: { session } } = await supabase.auth.getSession()
       if (!session?.user) return
+      setEhAdmin(ehConsultorAdmin(session.user.email))
       const { data: profile } = await supabase
         .from('profiles').select('nome, familias(nome)')
         .eq('id', session.user.id).single()
@@ -302,6 +307,32 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 </button>
               )
             })}
+
+            {/* Painel do Consultor — fora de NAV_TODAS de propósito: /consultor
+                não é tela do cliente e não passa por telasAtivas.ts, que só
+                governa rotas /dashboard/*. No mobile o acesso continua sendo o
+                card de "Acesso administrativo" em Perfil: a bottom nav tem
+                cinco itens e um sexto a deixaria ilegível. */}
+            {ehAdmin && (
+              <>
+                <div style={{ height: '1px', backgroundColor: 'rgba(15,23,42,0.06)', margin: '8px 2px' }} />
+                <button onClick={() => navegar('/consultor')}
+                  className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg transition-all text-xs font-medium w-full"
+                  style={{
+                    backgroundColor: 'transparent',
+                    color: '#145A45',
+                    border: '1px solid transparent',
+                    cursor: 'pointer',
+                  }}
+                  title={collapsed ? 'Painel do Consultor' : undefined}
+                  onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.backgroundColor = '#F0FDF4' }}
+                  onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent' }}
+                >
+                  <ShieldCheck size={17} className="flex-shrink-0" strokeWidth={1.75} />
+                  {!collapsed && <span>Consultoria</span>}
+                </button>
+              </>
+            )}
           </nav>
 
           {/* Footer */}

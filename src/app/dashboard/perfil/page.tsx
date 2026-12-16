@@ -5,6 +5,7 @@ export const dynamic = 'force-dynamic'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase'
+import { ehConsultorAdmin } from '@/lib/consultor'
 import {
   User, Users, Mail, LogOut, Lock, Save, Check, Copy, CheckCheck, Church, ChevronRight,
   Building2, Plus, X, Trash2, Pencil, Wallet, ShieldCheck
@@ -227,7 +228,7 @@ export default function PerfilPage() {
   }
 
   const iniciais = nome ? nome.trim().split(' ').slice(0, 2).map(p => p[0]).join('').toUpperCase() : '?'
-  const ehConsultorAdmin = email === 'hudson.fix@gmail.com'
+  const ehAdmin = ehConsultorAdmin(email)
 
   return (
     <>
@@ -441,7 +442,7 @@ export default function PerfilPage() {
           </div>
 
           {/* Painel do Consultor mobile — só visível para o e-mail admin */}
-          {ehConsultorAdmin && (
+          {ehAdmin && (
             <button onClick={() => window.location.assign('/consultor')}
               className="w-full flex items-center gap-3 p-4 rounded-2xl transition-all"
               style={{ backgroundColor: '#fff', border: '1px solid #E2E8F0', cursor: 'pointer' }}>
@@ -682,7 +683,7 @@ export default function PerfilPage() {
                 </div>
               </div>
 
-              {ehConsultorAdmin && (
+              {ehAdmin && (
                 <div className="rounded-[20px] border p-6" style={{ backgroundColor: '#fff', borderColor: '#E2E8F0', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
                   <div className="flex items-center gap-2 mb-1">
                     <ShieldCheck size={18} color="#145A45" strokeWidth={1.75} />
