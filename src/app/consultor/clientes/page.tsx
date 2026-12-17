@@ -98,8 +98,8 @@ export default function ConsultorClientesPage() {
   })
 
   return (
-    <div className="min-h-screen" style={{ backgroundColor: '#F8FAFC' }}>
-      <div className="px-5 lg:px-10 py-6 lg:py-10 max-w-5xl mx-auto">
+    <div className="min-h-screen" style={{ backgroundColor: '#F7F9FB' }}>
+      <div className="px-4 lg:px-10 pt-5 lg:pt-7 pb-24 lg:pb-16 max-w-[1360px] mx-auto">
         <div className="mb-6">
           <h1 className="text-xl lg:text-2xl font-bold" style={{ color: '#0F172A', letterSpacing: '-0.5px' }}>
             Clientes
@@ -138,8 +138,8 @@ export default function ConsultorClientesPage() {
         </div>
 
         {/* Lista */}
-        <div className="rounded-3xl overflow-hidden"
-          style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 4px 6px rgba(0,0,0,0.04), 0 12px 40px rgba(0,0,0,0.07)' }}>
+        <div className="rounded-[20px] overflow-hidden"
+          style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
           {loading ? (
             <div className="p-8 text-center">
               <p className="text-sm" style={{ color: '#94A3B8' }}>Carregando...</p>

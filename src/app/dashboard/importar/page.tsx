@@ -16,7 +16,7 @@ import {
   FileUp, Check, AlertCircle, Copy, Loader2, ArrowRight, ArrowLeft,
   UtensilsCrossed, Home, Car, Smile, Heart, BookOpen, ShoppingBag,
   CreditCard, Church, MoreHorizontal, Briefcase, DollarSign, Laptop,
-  TrendingUp, Sparkles, Undo2,
+  TrendingUp, Sparkles, Undo2, HandCoins,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -39,7 +39,7 @@ const CATEGORIAS_RECEITA = ['Salário','Renda Extra','Freelance','Investimento',
 const ICONES_CAT: Record<string, LucideIcon> = {
   'Alimentação': UtensilsCrossed, 'Moradia': Home, 'Transporte': Car, 'Lazer': Smile,
   'Saúde': Heart, 'Educação': BookOpen, 'Compras': ShoppingBag, 'Dízimo': Church,
-  'Cartão de Crédito': CreditCard, 'Outros': MoreHorizontal,
+  'Cartão de Crédito': CreditCard, 'Empréstimos e financiamentos': HandCoins, 'Outros': MoreHorizontal,
   'Salário': Briefcase, 'Renda Extra': DollarSign, 'Freelance': Laptop, 'Investimento': TrendingUp,
 }
 

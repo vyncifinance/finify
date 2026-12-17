@@ -183,6 +183,12 @@ color: #58D68D (em fundo escuro) ou #2FB36A (em fundo claro);
 
 ## Banco de Dados (Supabase)
 
+### Como entregar SQL — REGRA
+Todo SQL (migração, policy, função, consulta de diagnóstico) é entregue **no chat, em bloco de código**, pronto para copiar e colar no SQL Editor do Supabase. Não entregar como arquivo para o usuário abrir — ele precisa copiar, e abrir arquivo para isso é passo a mais.
+
+Se o SQL também for virar arquivo versionado em `sql/` (o histórico vai de `001` em diante), o arquivo é consequência, não a entrega: o bloco no chat vem sempre.
+
+
 ### Tabelas principais
 - `familias` — id, nome, codigo_convite, dizimista (boolean), created_at
 - `profiles` — id, nome, email, familia_id, created_at

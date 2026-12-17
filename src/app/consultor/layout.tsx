@@ -49,7 +49,7 @@ export default function ConsultorLayout({ children }: { children: React.ReactNod
   return (
     <>
       {/* ── MOBILE ── */}
-      <div className="lg:hidden flex flex-col min-h-screen" style={{ backgroundColor: '#F8FAFC' }}>
+      <div className="lg:hidden flex flex-col min-h-screen" style={{ backgroundColor: '#F7F9FB' }}>
         <header className="no-print flex items-center justify-between px-5 py-4"
           style={{ background: 'linear-gradient(180deg, #06261F 0%, #0A342A 50%, #0D3F31 100%)' }}>
           <div className="flex items-center gap-2.5">

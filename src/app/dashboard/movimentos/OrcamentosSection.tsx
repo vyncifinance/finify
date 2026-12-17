@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   UtensilsCrossed, Home, Car, Smile, Heart, BookOpen, ShoppingBag,
   Church, HandHeart, CreditCard, MoreHorizontal, AlertTriangle, Pencil, X, Trash2,
-  Pill, Gift, Sparkles, GraduationCap, Smartphone, Shirt, Wrench, ClipboardList, PawPrint, TrendingUp,
+  Pill, Gift, Sparkles, GraduationCap, Smartphone, Shirt, Wrench, ClipboardList, PawPrint, TrendingUp, HandCoins,
 } from 'lucide-react'
 
 const CATEGORIAS_DESPESA = [
@@ -16,7 +16,7 @@ const CATEGORIAS_DESPESA = [
 const ICONES_CAT: Record<string, any> = {
   'Alimentação': UtensilsCrossed, 'Moradia': Home, 'Transporte': Car, 'Lazer': Smile,
   'Saúde': Heart, 'Educação': BookOpen, 'Compras': ShoppingBag, 'Dízimo': Church, 'Doações': HandHeart,
-  'Cartão de Crédito': CreditCard, 'Outros': MoreHorizontal,
+  'Cartão de Crédito': CreditCard, 'Empréstimos e financiamentos': HandCoins, 'Outros': MoreHorizontal,
   'Farmácia': Pill, 'Presente': Gift, 'Estética': Sparkles, 'Estudos': GraduationCap,
   'Eletrônicos': Smartphone, 'Vestuário': Shirt, 'Consertos': Wrench, 'Serviços': ClipboardList,
   'Pet': PawPrint, 'Investimentos': TrendingUp,

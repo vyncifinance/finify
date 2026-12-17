@@ -13,7 +13,7 @@ import {
   CalendarClock, Info, TrendingUp, TrendingDown, Sparkles,
   UtensilsCrossed, Home, Car, Smile, Heart, BookOpen, ShoppingBag, CreditCard,
   Church, HandHeart, MoreHorizontal, Pill, Gift, GraduationCap, Smartphone,
-  Shirt, Wrench, ClipboardList, PawPrint, Briefcase, CheckCircle2, AlertTriangle,
+  Shirt, Wrench, ClipboardList, PawPrint, Briefcase, CheckCircle2, AlertTriangle, HandCoins,
 } from 'lucide-react'
 import {
   BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine,
@@ -26,7 +26,7 @@ const MESES_ABREV = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out'
 // Mesmo conjunto de categorias/ícones usado no Dashboard e em Movimentos (contexto pessoal).
 const ICONES_CAT: Record<string, any> = {
   'Alimentação': UtensilsCrossed, 'Moradia': Home, 'Transporte': Car, 'Lazer': Smile,
-  'Saúde': Heart, 'Educação': BookOpen, 'Compras': ShoppingBag, 'Cartão de Crédito': CreditCard,
+  'Saúde': Heart, 'Educação': BookOpen, 'Compras': ShoppingBag, 'Cartão de Crédito': CreditCard, 'Empréstimos e financiamentos': HandCoins,
   'Dízimo': Church, 'Doações': HandHeart, 'Farmácia': Pill, 'Presente': Gift,
   'Estética': Sparkles, 'Estudos': GraduationCap, 'Eletrônicos': Smartphone, 'Vestuário': Shirt,
   'Consertos': Wrench, 'Serviços': ClipboardList, 'Pet': PawPrint, 'Outros': MoreHorizontal,

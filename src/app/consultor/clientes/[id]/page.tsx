@@ -8,14 +8,17 @@ import { createClient } from '@/lib/supabase'
 import {
   ArrowLeft, Church, Target, Shield, Home, BookOpen, TrendingUp, Send, Heart, Star,
   Calendar, CheckCircle2, AlertCircle, ClipboardList, AlertTriangle, Circle,
-  Plus, ChevronDown, Pencil, Stethoscope, FileText
+  Plus, ChevronDown, Pencil, Stethoscope, FileText, Activity, ChevronRight
 } from 'lucide-react'
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from 'recharts'
 import { calcularAcompanhamento } from '@/lib/acompanhamento'
 import IndicadorAcompanhamento from '@/components/IndicadorAcompanhamento'
-import IndicadorSaudeFinanceira from '@/components/IndicadorSaudeFinanceira'
+import { carregarDiagnostico, type DiagnosticoCompleto } from '@/lib/financeiro/carregar'
+import { rotuloCurto, rotuloLongo } from '@/lib/financeiro/periodo'
+import * as narrativa from '@/lib/financeiro/narrativa'
+import NotaSaude from '@/components/saude/NotaSaude'
 
 const MESES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho',
                'Julho','Agosto','Setembro','Outubro','Novembro','Dezembro']
@@ -62,21 +65,11 @@ export default function ConsultorClienteDetalhePage() {
   const [planosAcao, setPlanosAcao]   = useState<any[]>([])
   const [sessoes, setSessoes]         = useState<any[]>([])
   const [itemExpandido, setItemExpandido] = useState<string | null>(null)
-  const [percentualComprometido, setPercentualComprometido] = useState<number | null>(null)
+  const [diag, setDiag]               = useState<DiagnosticoCompleto | null>(null)
 
   const supabase = createClient()
 
   useEffect(() => { carregar() }, [consultoriaId])
-
-  // Mesma regra do dashboard da família: compra no cartão vira despesa na hora
-  // (regime de competência); o consolidado "Pagamento de fatura" é descartado
-  // pra não contar o valor em dobro.
-  function contarComoDespesaFactory(idsCartoes: Set<string>) {
-    return (l: any) => {
-      if (l.categoria === 'Cartão de Crédito' && !idsCartoes.has(l.conta_id)) return false
-      return true
-    }
-  }
 
   async function carregar() {
     setLoading(true)
@@ -92,50 +85,26 @@ export default function ConsultorClienteDetalhePage() {
     const fid = consultoriaData.familia_id
     setFamiliaId(fid)
 
-    // Os lançamentos lidos abaixo são só os pessoais (empresa_id null); as contas/cartões
-    // precisam do mesmo corte, senão um cartão de CNPJ entra no diagnóstico da família.
-    const { data: contasData } = await supabase.from('contas').select('id, tipo')
-      .eq('familia_id', fid).is('empresa_id', null)
-    const idsCartoes = new Set((contasData || []).filter((c: any) => c.tipo === 'cartao_credito').map((c: any) => c.id))
-    const contarComoDespesa = contarComoDespesaFactory(idsCartoes)
+    // Uma passada do motor em vez de nove consultas em série.
+    //
+    // Antes: seis `select` dentro de um `for` para a evolução, mais três para o
+    // dízimo, mais contas, mais a view de saúde. Agora o período inteiro vem de
+    // lib/financeiro (uma consulta por tabela, em paralelo) e tudo que esta tela
+    // mostra sai da mesma série — que é a mesma que alimenta a tela de saúde e o
+    // relatório imprimível. A regra do cartão de crédito mora lá, numa cópia só.
+    const resultado = await carregarDiagnostico(supabase, fid, { meses: 12 })
+    setDiag(resultado)
 
-    const agora = new Date()
-
-    // Evolução receita x despesa — últimos 6 meses, mesmo cálculo do dashboard da família
-    const evo = []
-    for (let i = 5; i >= 0; i--) {
-      const d2 = new Date(agora.getFullYear(), agora.getMonth() - i, 1)
-      const ini = new Date(d2.getFullYear(), d2.getMonth(), 1).toISOString().split('T')[0]
-      const fim = new Date(d2.getFullYear(), d2.getMonth() + 1, 0).toISOString().split('T')[0]
-      const { data: mesBruto } = await supabase.from('lancamentos').select('tipo, valor, categoria, conta_id')
-        .eq('familia_id', fid).is('empresa_id', null).gte('data', ini).lte('data', fim)
-      const mes = (mesBruto || []).filter(contarComoDespesa)
-      const r = mes.filter((l: any) => l.tipo === 'receita').reduce((s: number, l: any) => s + Number(l.valor), 0)
-      const d = mes.filter((l: any) => l.tipo === 'despesa').reduce((s: number, l: any) => s + Number(l.valor), 0)
-      evo.push({ mes: MESES[d2.getMonth()].substring(0, 3), valor: r - d })
-    }
-    setEvolucao(evo)
-
-    // Status do dízimo — últimos 3 meses, mesmo cálculo do dashboard da família:
-    // base = receitas com dizimar=true × 10% · pago = despesas categoria Dízimo
-    const dizimos = []
-    for (let i = 2; i >= 0; i--) {
-      const d2 = new Date(agora.getFullYear(), agora.getMonth() - i, 1)
-      const ini = new Date(d2.getFullYear(), d2.getMonth(), 1).toISOString().split('T')[0]
-      const fim = new Date(d2.getFullYear(), d2.getMonth() + 1, 0).toISOString().split('T')[0]
-      const { data: mesBruto } = await supabase.from('lancamentos').select('tipo, valor, categoria, dizimar')
-        .eq('familia_id', fid).is('empresa_id', null).gte('data', ini).lte('data', fim)
-      const mes = mesBruto || []
-      const base = mes.filter((l: any) => l.tipo === 'receita' && l.dizimar !== false).reduce((s: number, l: any) => s + Number(l.valor), 0)
-      const pago = mes.filter((l: any) => l.tipo === 'despesa' && l.categoria === 'Dízimo').reduce((s: number, l: any) => s + Number(l.valor), 0)
-      const alvo = base * 0.1
-      dizimos.push({
-        mes: `${MESES[d2.getMonth()]} ${d2.getFullYear()}`,
-        base, alvo, pago,
-        emDia: alvo === 0 || pago >= alvo,
-      })
-    }
-    setDizimoMeses(dizimos)
+    const serie = resultado.indicadores.serie
+    setEvolucao(serie.slice(-6).map(r => ({ mes: rotuloCurto(r.mes), valor: r.saldo })))
+    setDizimoMeses(serie.slice(-3).map(r => {
+      const alvo = r.dizimoBase * 0.1
+      return {
+        mes: rotuloLongo(r.mes),
+        base: r.dizimoBase, alvo, pago: r.dizimoPago,
+        emDia: alvo === 0 || r.dizimoPago >= alvo,
+      }
+    }))
 
     // Metas ativas da família — somente leitura
     const { data: metasData } = await supabase.from('metas').select('*')
@@ -158,11 +127,6 @@ export default function ConsultorClienteDetalhePage() {
       .eq('consultoria_id', consultoriaId).order('data_sessao', { ascending: true })
     setSessoes(sessoesData || [])
 
-    // Saúde financeira — % da receita do mês comprometido com despesas (view saude_financeira_familia)
-    const { data: saudeData } = await supabase.from('saude_financeira_familia')
-      .select('percentual_comprometido').eq('familia_id', fid).maybeSingle()
-    setPercentualComprometido(saudeData?.percentual_comprometido ?? null)
-
     setLoading(false)
   }
 
@@ -174,7 +138,7 @@ export default function ConsultorClienteDetalhePage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: '#F8FAFC' }}>
+      <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: '#F7F9FB' }}>
         <p className="text-sm" style={{ color: '#94A3B8' }}>Carregando...</p>
       </div>
     )
@@ -182,7 +146,7 @@ export default function ConsultorClienteDetalhePage() {
 
   if (!consultoria) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-3" style={{ backgroundColor: '#F8FAFC' }}>
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3" style={{ backgroundColor: '#F7F9FB' }}>
         <p className="text-sm" style={{ color: '#94A3B8' }}>Consultoria não encontrada.</p>
         <button onClick={() => router.push('/consultor/clientes')} className="text-sm font-semibold" style={{ color: '#145A45', background: 'none', border: 'none', cursor: 'pointer' }}>
           Voltar para Clientes
@@ -213,8 +177,8 @@ export default function ConsultorClienteDetalhePage() {
   ].sort((a, b) => a.data.localeCompare(b.data))
 
   return (
-    <div className="min-h-screen" style={{ backgroundColor: '#F8FAFC' }}>
-      <div className="px-5 lg:px-10 py-6 lg:py-10 max-w-5xl mx-auto">
+    <div className="min-h-screen" style={{ backgroundColor: '#F7F9FB' }}>
+      <div className="px-4 lg:px-10 pt-5 lg:pt-7 pb-24 lg:pb-16 max-w-[1360px] mx-auto">
 
         <button onClick={() => router.push('/consultor/clientes')}
           className="flex items-center gap-1.5 text-sm font-medium mb-5"
@@ -252,10 +216,10 @@ export default function ConsultorClienteDetalhePage() {
               style={{ backgroundColor: '#fff', color: '#145A45', border: '1px solid #E5E7EB', cursor: 'pointer' }}>
               <Plus size={15} strokeWidth={2} /> Nova sessão
             </button>
-            <button onClick={() => router.push(`/consultor/clientes/${consultoriaId}/diagnostico`)}
+            <button onClick={() => router.push(`/consultor/clientes/${consultoriaId}/saude`)}
               className="btn-soft flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold"
               style={{ backgroundColor: '#F0FDF4', color: '#145A45', border: '1px solid #D1FAE5', cursor: 'pointer' }}>
-              <ClipboardList size={15} strokeWidth={2} /> Novo diagnóstico
+              <Activity size={15} strokeWidth={2} /> Saúde financeira
             </button>
             <button onClick={() => router.push(`/consultor/clientes/${consultoriaId}/relatorio`)}
               className="btn-cta flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white"
@@ -271,10 +235,10 @@ export default function ConsultorClienteDetalhePage() {
             style={{ backgroundColor: '#fff', color: '#145A45', border: '1px solid #E5E7EB', cursor: 'pointer' }}>
             <Plus size={15} strokeWidth={2} /> Nova sessão
           </button>
-          <button onClick={() => router.push(`/consultor/clientes/${consultoriaId}/diagnostico`)}
+          <button onClick={() => router.push(`/consultor/clientes/${consultoriaId}/saude`)}
             className="btn-soft w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-semibold"
             style={{ backgroundColor: '#F0FDF4', color: '#145A45', border: '1px solid #D1FAE5', cursor: 'pointer' }}>
-            <ClipboardList size={15} strokeWidth={2} /> Novo diagnóstico
+            <Activity size={15} strokeWidth={2} /> Saúde financeira
           </button>
           <button onClick={() => router.push(`/consultor/clientes/${consultoriaId}/relatorio`)}
             className="btn-cta w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-semibold text-white"
@@ -285,8 +249,8 @@ export default function ConsultorClienteDetalhePage() {
 
         {/* Acompanhamento (jornada com o consultor) + Saúde financeira (independentes um do outro) */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-          <div className="rounded-3xl p-5 lg:p-6"
-            style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 4px 6px rgba(0,0,0,0.04), 0 12px 40px rgba(0,0,0,0.07)' }}>
+          <div className="rounded-[20px] p-5 lg:p-6"
+            style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
             <p className="text-xs font-bold uppercase tracking-wider mb-3" style={{ color: '#94A3B8', letterSpacing: '0.06em' }}>Acompanhamento</p>
             <IndicadorAcompanhamento resultado={acompanhamento} />
             <p className="text-xs mt-2" style={{ color: '#94A3B8' }}>
@@ -296,16 +260,55 @@ export default function ConsultorClienteDetalhePage() {
               {' · '}{acompanhamento.pctAcoesConcluidas}% das ações concluídas
             </p>
           </div>
-          <div className="rounded-3xl p-5 lg:p-6"
-            style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 4px 6px rgba(0,0,0,0.04), 0 12px 40px rgba(0,0,0,0.07)' }}>
-            <p className="text-xs font-bold uppercase tracking-wider mb-3" style={{ color: '#94A3B8', letterSpacing: '0.06em' }}>Saúde Financeira</p>
-            <IndicadorSaudeFinanceira percentual={percentualComprometido} />
-          </div>
+          {/* Resumo executivo — Relatório 1. O card inteiro leva ao diagnóstico
+              completo: quem olha a nota quer saber de onde ela veio. */}
+          <button onClick={() => router.push(`/consultor/clientes/${consultoriaId}/saude`)}
+            className="rounded-[20px] p-5 lg:p-6 text-left transition-all"
+            style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 1px 3px rgba(0,0,0,0.03)', cursor: 'pointer' }}>
+            <div className="flex items-center justify-between mb-3">
+              <p className="text-xs font-bold uppercase tracking-wider" style={{ color: '#94A3B8', letterSpacing: '0.06em' }}>Saúde Financeira</p>
+              <span className="flex items-center gap-0.5 text-xs font-semibold" style={{ color: '#145A45' }}>
+                Ver diagnóstico <ChevronRight size={13} strokeWidth={2.5} />
+              </span>
+            </div>
+
+            {!diag ? (
+              <p className="text-sm" style={{ color: '#94A3B8' }}>Calculando...</p>
+            ) : (
+              <>
+                <NotaSaude score={diag.score} tamanho="compacto" />
+                {(() => {
+                  const d = narrativa.destaques(diag.indicadores, diag.plano)
+                  return (
+                    <div className="flex flex-col gap-1.5 mt-3.5 pt-3.5" style={{ borderTop: '1px solid #F1F5F9' }}>
+                      {d.positivo && (
+                        <div className="flex items-start gap-2">
+                          <CheckCircle2 size={13} color="#145A45" strokeWidth={2} className="flex-shrink-0 mt-0.5" />
+                          <span className="text-xs" style={{ color: '#334155' }}>{d.positivo}</span>
+                        </div>
+                      )}
+                      {d.atencao && (
+                        <div className="flex items-start gap-2">
+                          <AlertTriangle size={13} color="#B45309" strokeWidth={2} className="flex-shrink-0 mt-0.5" />
+                          <span className="text-xs" style={{ color: '#334155' }}>{d.atencao}</span>
+                        </div>
+                      )}
+                      {!d.positivo && !d.atencao && (
+                        <span className="text-xs" style={{ color: '#94A3B8' }}>
+                          Sem lançamento suficiente para um diagnóstico.
+                        </span>
+                      )}
+                    </div>
+                  )
+                })()}
+              </>
+            )}
+          </button>
         </div>
 
         {/* Gráfico de evolução */}
-        <div className="rounded-3xl p-5 lg:p-6 mb-6"
-          style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 4px 6px rgba(0,0,0,0.04), 0 12px 40px rgba(0,0,0,0.07)' }}>
+        <div className="rounded-[20px] p-5 lg:p-6 mb-6"
+          style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
           <p className="text-sm font-semibold mb-1" style={{ color: '#0F172A' }}>Resultado Mensal</p>
           <p className="text-xs mb-4" style={{ color: '#94A3B8' }}>Receitas − despesas · últimos 6 meses</p>
           <ResponsiveContainer width="100%" height={220}>
@@ -331,8 +334,8 @@ export default function ConsultorClienteDetalhePage() {
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
           {/* Status do dízimo */}
-          <div className="rounded-3xl p-5 lg:p-6"
-            style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 4px 6px rgba(0,0,0,0.04), 0 12px 40px rgba(0,0,0,0.07)' }}>
+          <div className="rounded-[20px] p-5 lg:p-6"
+            style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-full flex items-center justify-center" style={{ backgroundColor: '#F0FDF4' }}>
@@ -369,8 +372,8 @@ export default function ConsultorClienteDetalhePage() {
           </div>
 
           {/* Metas ativas */}
-          <div className="rounded-3xl overflow-hidden"
-            style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 4px 6px rgba(0,0,0,0.04), 0 12px 40px rgba(0,0,0,0.07)' }}>
+          <div className="rounded-[20px] overflow-hidden"
+            style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
             <div className="flex items-center justify-between px-5 lg:px-6 py-4 border-b" style={{ borderColor: '#F1F5F9' }}>
               <p className="text-sm font-semibold" style={{ color: '#0F172A' }}>Metas Ativas</p>
               <span className="text-xs" style={{ color: '#94A3B8' }}>{metas.length}</span>
@@ -415,8 +418,8 @@ export default function ConsultorClienteDetalhePage() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Pontos de atenção do último diagnóstico */}
             {diagnostico && (
-              <div className="rounded-3xl p-5 lg:p-6"
-                style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 4px 6px rgba(0,0,0,0.04), 0 12px 40px rgba(0,0,0,0.07)' }}>
+              <div className="rounded-[20px] p-5 lg:p-6"
+                style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
                 <div className="flex items-center gap-2 mb-4">
                   <div className="w-8 h-8 rounded-full flex items-center justify-center" style={{ backgroundColor: '#FFFBEB' }}>
                     <AlertTriangle size={15} color="#B7791F" strokeWidth={1.75} />
@@ -439,8 +442,8 @@ export default function ConsultorClienteDetalhePage() {
             )}
 
             {/* Checklist do plano de ação */}
-            <div className="rounded-3xl overflow-hidden"
-              style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 4px 6px rgba(0,0,0,0.04), 0 12px 40px rgba(0,0,0,0.07)' }}>
+            <div className="rounded-[20px] overflow-hidden"
+              style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
               <div className="flex items-center justify-between px-5 lg:px-6 py-4 border-b" style={{ borderColor: '#F1F5F9' }}>
                 <p className="text-sm font-semibold" style={{ color: '#0F172A' }}>Plano de Ação</p>
                 <span className="text-xs" style={{ color: '#94A3B8' }}>
@@ -481,8 +484,8 @@ export default function ConsultorClienteDetalhePage() {
 
         {/* Timeline da jornada */}
         {jornada.length > 0 && (
-          <div className="rounded-3xl p-5 lg:p-6 mt-6"
-            style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 4px 6px rgba(0,0,0,0.04), 0 12px 40px rgba(0,0,0,0.07)' }}>
+          <div className="rounded-[20px] p-5 lg:p-6 mt-6"
+            style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
             <p className="text-sm font-semibold mb-5" style={{ color: '#0F172A' }}>Jornada</p>
             <div className="flex flex-col">
               {jornada.map((entrada, i) => {
@@ -533,7 +536,7 @@ export default function ConsultorClienteDetalhePage() {
                       </button>
 
                       {isSessao && expandido && (
-                        <div className="mt-3 ml-9 p-4 rounded-2xl" style={{ backgroundColor: '#F8FAFC' }}>
+                        <div className="mt-3 ml-9 p-4 rounded-2xl" style={{ backgroundColor: '#F7F9FB' }}>
                           <p className="text-xs font-bold uppercase tracking-wider mb-1" style={{ color: '#64748B' }}>Resumo</p>
                           <p className="text-sm mb-3 whitespace-pre-wrap" style={{ color: s.resumo ? '#334155' : '#94A3B8' }}>
                             {s.resumo || 'Nenhum resumo registrado.'}

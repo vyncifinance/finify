@@ -11,6 +11,12 @@ import {
   CheckCircle2, AlertCircle, Circle, Stethoscope, Calendar
 } from 'lucide-react'
 import { CORES_ESTADO } from '@/lib/relatorioCores'
+import { carregarDiagnostico, type DiagnosticoCompleto } from '@/lib/financeiro/carregar'
+import { rotuloCurto } from '@/lib/financeiro/periodo'
+import { PRIORIDADE_CONFIG } from '@/lib/financeiro/recomendacoes'
+import * as narrativa from '@/lib/financeiro/narrativa'
+import NotaSaude from '@/components/saude/NotaSaude'
+import ListaPilares from '@/components/saude/ListaPilares'
 import SectionLabel from '@/components/SectionLabel'
 import MetricCard from '@/components/MetricCard'
 import ProgressBar from '@/components/ProgressBar'
@@ -70,6 +76,7 @@ export default function RelatorioPage() {
   const [diagnostico, setDiagnostico] = useState<any>(null)
   const [planosAcao, setPlanosAcao]   = useState<any[]>([])
   const [proximoPasso, setProximoPasso] = useState('')
+  const [diag, setDiag]               = useState<DiagnosticoCompleto | null>(null)
 
   const supabase = createClient()
 
@@ -88,55 +95,38 @@ export default function RelatorioPage() {
     setConsultoria(consultoriaData)
     const fid = consultoriaData.familia_id
 
-    // Mesmo corte dos lançamentos lidos abaixo (empresa_id null): sem cartão de CNPJ aqui.
-    const { data: contasData } = await supabase.from('contas').select('id, tipo')
-      .eq('familia_id', fid).is('empresa_id', null)
-    const idsCartoes = new Set((contasData || []).filter((c: any) => c.tipo === 'cartao_credito').map((c: any) => c.id))
-    const contarComoDespesa = (l: any) => {
-      if (l.categoria === 'Cartão de Crédito' && !idsCartoes.has(l.conta_id)) return false
-      return true
-    }
+    // Mesma passada do motor que alimenta a ficha do cliente e a tela de saúde.
+    // O relatório impresso e a tela não podem divergir num único número — antes
+    // cada um refazia a conta por conta própria, com seis consultas em série.
+    const resultado = await carregarDiagnostico(supabase, fid, { meses: 12 })
+    setDiag(resultado)
+    const ind = resultado.indicadores
 
-    const agora = new Date()
+    setEvolucao(ind.serie.slice(-6).map(r => ({
+      mes: rotuloCurto(r.mes), receita: r.receita, despesa: r.despesa,
+    })))
 
-    // Evolução receita/despesa — últimos 6 meses, mesmo cálculo do dashboard/consultor
-    const evo: { mes: string; receita: number; despesa: number }[] = []
-    let lancMesAtual: any[] = []
-    for (let i = 5; i >= 0; i--) {
-      const d2 = new Date(agora.getFullYear(), agora.getMonth() - i, 1)
-      const ini = new Date(d2.getFullYear(), d2.getMonth(), 1).toISOString().split('T')[0]
-      const fim = new Date(d2.getFullYear(), d2.getMonth() + 1, 0).toISOString().split('T')[0]
-      const { data: mesBruto } = await supabase.from('lancamentos').select('tipo, valor, categoria, conta_id, dizimar')
-        .eq('familia_id', fid).is('empresa_id', null).gte('data', ini).lte('data', fim)
-      const mes = (mesBruto || []).filter(contarComoDespesa)
-      const r = mes.filter((l: any) => l.tipo === 'receita').reduce((s: number, l: any) => s + Number(l.valor), 0)
-      const d = mes.filter((l: any) => l.tipo === 'despesa').reduce((s: number, l: any) => s + Number(l.valor), 0)
-      evo.push({ mes: MESES[d2.getMonth()].substring(0, 3), receita: r, despesa: d })
-      if (i === 0) lancMesAtual = mes
-    }
-    setEvolucao(evo)
+    const mesCorrente = ind.mesCorrente
+    setCategorias(
+      Object.entries(mesCorrente?.porCategoria || {})
+        .map(([nome, valor]) => ({ nome, valor: Number(valor) }))
+        .sort((a, b) => b.valor - a.valor)
+        .slice(0, 8),
+    )
 
-    // Categorias de despesa do mês atual
-    const porCat: Record<string, number> = {}
-    lancMesAtual.filter((l: any) => l.tipo === 'despesa').forEach((l: any) => {
-      porCat[l.categoria] = (porCat[l.categoria] || 0) + Number(l.valor)
-    })
-    setCategorias(Object.entries(porCat).map(([nome, valor]) => ({ nome, valor })).sort((a, b) => b.valor - a.valor).slice(0, 8))
+    const base = mesCorrente?.dizimoBase || 0
+    setDizimo({ base, alvo: base * 0.1, pago: mesCorrente?.dizimoPago || 0 })
 
-    // Dízimo do mês atual — mesma fórmula das Fases 3/5
-    const base = lancMesAtual.filter((l: any) => l.tipo === 'receita' && l.dizimar !== false).reduce((s: number, l: any) => s + Number(l.valor), 0)
-    const pago = lancMesAtual.filter((l: any) => l.tipo === 'despesa' && l.categoria === 'Dízimo').reduce((s: number, l: any) => s + Number(l.valor), 0)
-    setDizimo({ base, alvo: base * 0.1, pago })
+    setPercentualComprometido(
+      ind.equilibrio.comprometimento !== null
+        ? Math.round(ind.equilibrio.comprometimento * 1000) / 10
+        : null,
+    )
 
     // Metas ativas
     const { data: metasData } = await supabase.from('metas').select('*')
       .eq('familia_id', fid).order('automatica', { ascending: false }).order('created_at', { ascending: false })
     setMetas(metasData || [])
-
-    // Saúde financeira (view da Fase 6)
-    const { data: saudeData } = await supabase.from('saude_financeira_familia')
-      .select('percentual_comprometido').eq('familia_id', fid).maybeSingle()
-    setPercentualComprometido(saudeData?.percentual_comprometido ?? null)
 
     // Diagnósticos + sessões — jornada simplificada (sem indicador de acompanhamento)
     const { data: diagsData } = await supabase.from('diagnosticos').select('*')
@@ -162,7 +152,7 @@ export default function RelatorioPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: '#F8FAFC' }}>
+      <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: '#F7F9FB' }}>
         <p className="text-sm" style={{ color: '#94A3B8' }}>Carregando...</p>
       </div>
     )
@@ -170,7 +160,7 @@ export default function RelatorioPage() {
 
   if (!consultoria) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-3" style={{ backgroundColor: '#F8FAFC' }}>
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3" style={{ backgroundColor: '#F7F9FB' }}>
         <p className="text-sm" style={{ color: '#94A3B8' }}>Consultoria não encontrada.</p>
         <button onClick={() => router.push('/consultor/clientes')} className="text-sm font-semibold" style={{ color: '#145A45', background: 'none', border: 'none', cursor: 'pointer' }}>
           Voltar para Clientes
@@ -216,7 +206,7 @@ export default function RelatorioPage() {
 
       {/* Documento */}
       <div className="mx-auto" style={{ maxWidth: '760px', padding: '32px 20px 64px' }}>
-        <div className="rounded-3xl overflow-hidden" style={{ backgroundColor: '#fff', boxShadow: '0 4px 6px rgba(0,0,0,0.04), 0 12px 40px rgba(0,0,0,0.07)' }}>
+        <div className="rounded-[20px] overflow-hidden" style={{ backgroundColor: '#fff', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
 
           {/* Cabeçalho */}
           <div style={{ background: 'linear-gradient(180deg, #06261F 0%, #0A342A 50%, #0D3F31 100%)', padding: '40px 40px 32px' }}>
@@ -237,6 +227,30 @@ export default function RelatorioPage() {
           </div>
 
           <div style={{ padding: '40px' }}>
+
+            {/* Nota de saúde financeira — o resumo executivo dentro do impresso.
+                Vem antes dos números porque é a resposta à pergunta que a
+                família faz primeiro: estamos bem ou não. */}
+            {diag && (
+              <>
+                <SectionLabel>Saúde financeira</SectionLabel>
+                <div className="flex flex-col sm:flex-row items-center gap-7 mt-4 mb-10">
+                  <div className="flex-shrink-0">
+                    <NotaSaude score={diag.score} />
+                  </div>
+                  <div className="flex-1 min-w-0 w-full">
+                    <ListaPilares pilares={diag.score.pilares} />
+                  </div>
+                </div>
+
+                <SectionLabel>Leitura do período</SectionLabel>
+                <p className="mt-4 mb-10" style={{
+                  fontFamily: 'var(--font-voice)', fontSize: '15.5px', lineHeight: 1.75, color: '#334155',
+                }}>
+                  {narrativa.abertura(diag.indicadores, diag.score)}
+                </p>
+              </>
+            )}
 
             {/* Resumo do mês */}
             <SectionLabel>Resumo do mês</SectionLabel>
@@ -260,7 +274,7 @@ export default function RelatorioPage() {
                 <p style={{ fontSize: '26px', fontWeight: 700, color: saudeCor, letterSpacing: '-0.4px' }}>
                   {percentualComprometido !== null ? `${percentualComprometido}%` : '—'}
                 </p>
-                <p style={{ fontSize: '12px', color: '#94A3B8' }}>da receita do mês em despesas</p>
+                <p style={{ fontSize: '12px', color: '#94A3B8' }}>da renda em despesas · mediana dos meses fechados, sem aportes</p>
               </div>
               <ProgressBar pct={percentualComprometido || 0} cor={saudeCor} altura={6} />
             </div>
@@ -296,7 +310,7 @@ export default function RelatorioPage() {
                     const Icon = ICONES_META[m.icone] || Target
                     const cor  = m.cor || '#145A45'
                     return (
-                      <div key={m.id} className="rounded-2xl p-4" style={{ border: '1px solid #ECEFF3' }}>
+                      <div key={m.id} className="rounded-[16px] p-4" style={{ border: '1px solid #ECEFF3' }}>
                         <div className="flex items-center gap-2.5 mb-2">
                           <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style={{ backgroundColor: cor + '18' }}>
                             <Icon size={14} color={cor} strokeWidth={1.75} />
@@ -362,6 +376,21 @@ export default function RelatorioPage() {
               </>
             )}
 
+            {/* Tendências */}
+            {diag && narrativa.evolucao(diag.indicadores).length > 0 && (
+              <>
+                <SectionLabel>Tendências do período</SectionLabel>
+                <div className="flex flex-col gap-2 mt-4 mb-10">
+                  {narrativa.evolucao(diag.indicadores).map((f, i) => (
+                    <div key={i} className="flex items-start gap-2">
+                      <Circle size={6} color="#1E9E5F" fill="#1E9E5F" className="flex-shrink-0 mt-1.5" />
+                      <p style={{ fontSize: '13.5px', color: '#334155' }}>{f}</p>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
             {/* Pontos de atenção */}
             {diagnostico?.pontos_atencao?.length > 0 && (
               <>
@@ -384,17 +413,48 @@ export default function RelatorioPage() {
                 <div className="flex flex-col gap-2.5 mt-4 mb-10">
                   {planosAcao.map((a: any) => {
                     const concluida = a.status === 'concluida'
+                    const prio = a.prioridade ? PRIORIDADE_CONFIG[a.prioridade as 1 | 2 | 3] : null
                     return (
-                      <div key={a.id} className="flex items-center gap-2.5">
-                        <div className="w-4 h-4 rounded flex items-center justify-center flex-shrink-0"
-                          style={{ backgroundColor: concluida ? '#145A45' : '#fff', border: `1.5px solid ${concluida ? '#145A45' : '#CBD5E1'}` }}>
-                          {concluida && <CheckCircle2 size={11} color="#fff" strokeWidth={3} />}
+                      <div key={a.id}>
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-4 h-4 rounded flex items-center justify-center flex-shrink-0"
+                            style={{ backgroundColor: concluida ? '#145A45' : '#fff', border: `1.5px solid ${concluida ? '#145A45' : '#CBD5E1'}` }}>
+                            {concluida && <CheckCircle2 size={11} color="#fff" strokeWidth={3} />}
+                          </div>
+                          {prio && !concluida && (
+                            <span style={{
+                              fontFamily: 'var(--font-mono)', fontSize: '9.5px', fontWeight: 600,
+                              textTransform: 'uppercase', letterSpacing: '0.06em',
+                              color: prio.cor, backgroundColor: prio.fundo,
+                              padding: '2px 7px', borderRadius: '999px', flexShrink: 0,
+                            }}>
+                              {prio.label}
+                            </span>
+                          )}
+                          <p style={{ fontSize: '13.5px', color: concluida ? '#94A3B8' : '#0F172A', textDecoration: concluida ? 'line-through' : 'none' }}>
+                            {a.descricao}
+                          </p>
+                          {a.prazo && (
+                            <span style={{ fontSize: '11px', color: '#94A3B8', marginLeft: 'auto', flexShrink: 0 }}>{formatPrazo(a.prazo)}</span>
+                          )}
                         </div>
-                        <p style={{ fontSize: '13.5px', color: concluida ? '#94A3B8' : '#0F172A', textDecoration: concluida ? 'line-through' : 'none' }}>
-                          {a.descricao}
-                        </p>
-                        {a.prazo && (
-                          <span style={{ fontSize: '11px', color: '#94A3B8', marginLeft: 'auto' }}>{formatPrazo(a.prazo)}</span>
+
+                        {/* Evidência e meta só aparecem nas ações que o motor
+                            gerou — ação escrita à mão não tem o que mostrar. */}
+                        {!concluida && (a.problema || a.meta_sugerida) && (
+                          <div className="ml-6 mt-1 flex flex-col gap-0.5">
+                            {a.problema && (
+                              <p style={{ fontSize: '11.5px', color: '#94A3B8' }}>{a.problema}</p>
+                            )}
+                            {a.meta_sugerida && (
+                              <p style={{ fontSize: '11.5px', color: '#64748B' }}>
+                                Meta: {a.meta_sugerida}
+                                {a.impacto_mensal != null && Number(a.impacto_mensal) > 0 && (
+                                  <> · {fmt(Number(a.impacto_mensal))} por mês</>
+                                )}
+                              </p>
+                            )}
+                          </div>
                         )}
                       </div>
                     )

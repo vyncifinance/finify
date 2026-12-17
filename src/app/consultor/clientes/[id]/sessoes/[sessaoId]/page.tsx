@@ -93,7 +93,7 @@ export default function SessaoDetalhePage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: '#F8FAFC' }}>
+      <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: '#F7F9FB' }}>
         <p className="text-sm" style={{ color: '#94A3B8' }}>Carregando...</p>
       </div>
     )
@@ -101,7 +101,7 @@ export default function SessaoDetalhePage() {
 
   if (!sessao) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-3" style={{ backgroundColor: '#F8FAFC' }}>
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3" style={{ backgroundColor: '#F7F9FB' }}>
         <p className="text-sm" style={{ color: '#94A3B8' }}>Sessão não encontrada.</p>
         <button onClick={() => router.push(`/consultor/clientes/${consultoriaId}`)} className="text-sm font-semibold" style={{ color: '#145A45', background: 'none', border: 'none', cursor: 'pointer' }}>
           Voltar
@@ -111,7 +111,7 @@ export default function SessaoDetalhePage() {
   }
 
   return (
-    <div className="min-h-screen" style={{ backgroundColor: '#F8FAFC' }}>
+    <div className="min-h-screen" style={{ backgroundColor: '#F7F9FB' }}>
       <div className="px-5 lg:px-10 py-6 lg:py-10 max-w-2xl mx-auto">
         <button onClick={() => router.push(`/consultor/clientes/${consultoriaId}`)}
           className="flex items-center gap-1.5 text-sm font-medium mb-5"
@@ -140,13 +140,13 @@ export default function SessaoDetalhePage() {
 
         {!editando ? (
           <div className="flex flex-col gap-6">
-            <div className="rounded-3xl p-5 lg:p-6" style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 4px 6px rgba(0,0,0,0.04), 0 12px 40px rgba(0,0,0,0.07)' }}>
+            <div className="rounded-[20px] p-5 lg:p-6" style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
               <p className="text-xs font-bold uppercase tracking-wider mb-2" style={{ color: '#64748B' }}>Resumo</p>
               <p className="text-sm whitespace-pre-wrap" style={{ color: sessao.resumo ? '#334155' : '#94A3B8' }}>
                 {sessao.resumo || 'Nenhum resumo registrado.'}
               </p>
             </div>
-            <div className="rounded-3xl p-5 lg:p-6" style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 4px 6px rgba(0,0,0,0.04), 0 12px 40px rgba(0,0,0,0.07)' }}>
+            <div className="rounded-[20px] p-5 lg:p-6" style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
               <p className="text-xs font-bold uppercase tracking-wider mb-2" style={{ color: '#64748B' }}>Próximos passos</p>
               <p className="text-sm whitespace-pre-wrap" style={{ color: sessao.proximos_passos ? '#334155' : '#94A3B8' }}>
                 {sessao.proximos_passos || 'Nenhum próximo passo registrado.'}
@@ -155,8 +155,8 @@ export default function SessaoDetalhePage() {
           </div>
         ) : (
           <>
-            <div className="rounded-3xl p-5 lg:p-6 mb-8 flex flex-col gap-5"
-              style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 4px 6px rgba(0,0,0,0.04), 0 12px 40px rgba(0,0,0,0.07)' }}>
+            <div className="rounded-[20px] p-5 lg:p-6 mb-8 flex flex-col gap-5"
+              style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label style={labelStyle}>Tipo</label>

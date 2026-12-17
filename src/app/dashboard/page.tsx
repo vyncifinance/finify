@@ -12,7 +12,7 @@ import {
   ChevronRight, ChevronDown, Wallet, Building2, Sparkles, UtensilsCrossed, Car,
   Smile, ShoppingBag, CreditCard, MoreHorizontal, Briefcase,
   Pill, Gift, GraduationCap, Smartphone, Shirt, Wrench, ClipboardList, PawPrint,
-  Users, Check, Plus
+  Users, Check, Plus, HandCoins,
 } from 'lucide-react'
 
 const ICONES_CAT: Record<string, any> = {
@@ -23,7 +23,7 @@ const ICONES_CAT: Record<string, any> = {
   'Saúde': Heart,
   'Educação': BookOpen,
   'Compras': ShoppingBag,
-  'Cartão de Crédito': CreditCard,
+  'Cartão de Crédito': CreditCard, 'Empréstimos e financiamentos': HandCoins,
   'Dízimo': Church,
   'Doações': HandHeart,
   'Farmácia': Pill,

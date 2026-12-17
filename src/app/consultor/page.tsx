@@ -127,8 +127,8 @@ export default function ConsultorDashboardPage() {
   ]
 
   return (
-    <div className="min-h-screen" style={{ backgroundColor: '#F8FAFC' }}>
-      <div className="px-5 lg:px-10 py-6 lg:py-10 max-w-5xl mx-auto">
+    <div className="min-h-screen" style={{ backgroundColor: '#F7F9FB' }}>
+      <div className="px-4 lg:px-10 pt-5 lg:pt-7 pb-24 lg:pb-16 max-w-[1360px] mx-auto">
         <div className="flex items-center justify-between mb-8">
           <div>
             <h1 className="text-xl lg:text-2xl font-bold" style={{ color: '#0F172A', letterSpacing: '-0.5px' }}>
@@ -154,8 +154,8 @@ export default function ConsultorDashboardPage() {
         {/* KPIs */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
           {kpis.map(k => (
-            <div key={k.label} className="rounded-3xl p-5"
-              style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 4px 6px rgba(0,0,0,0.04), 0 12px 40px rgba(0,0,0,0.07)' }}>
+            <div key={k.label} className="rounded-[20px] p-5"
+              style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
               <div className="w-10 h-10 rounded-2xl flex items-center justify-center mb-4"
                 style={{ backgroundColor: k.bg }}>
                 <k.Icon size={18} color={k.cor} strokeWidth={1.75} />
@@ -182,8 +182,8 @@ export default function ConsultorDashboardPage() {
         </button>
 
         {/* Sessões da semana */}
-        <div className="rounded-3xl overflow-hidden"
-          style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 4px 6px rgba(0,0,0,0.04), 0 12px 40px rgba(0,0,0,0.07)' }}>
+        <div className="rounded-[20px] overflow-hidden"
+          style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
           <div className="flex items-center justify-between px-5 lg:px-6 py-4 border-b" style={{ borderColor: '#F1F5F9' }}>
             <p className="text-sm font-semibold" style={{ color: '#0F172A' }}>Sessões da semana</p>
             <span className="flex items-center gap-1 text-xs font-semibold" style={{ color: '#145A45' }}>

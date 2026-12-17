@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase'
 import { Stethoscope, ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react'
+import { CLASSIFICACAO_CONFIG, type Classificacao } from '@/lib/financeiro/score'
 
 const DIZIMO_STATUS = [
   { value: 'todos',       label: 'Todos os status' },
@@ -13,6 +14,13 @@ const DIZIMO_STATUS = [
   { value: 'pendente',    label: 'Pendente'        },
   { value: 'nao_pratica', label: 'Não pratica'     },
 ]
+
+// Urgência: pior classificação primeiro. É a ordem em que o consultor quer ver
+// a carteira — quem está em situação crítica não pode depender de ter registrado
+// diagnóstico ontem para aparecer no topo.
+const ORDEM_URGENCIA: Record<string, number> = {
+  critica: 0, atencao: 1, parcial: 2, boa: 3, excelente: 4,
+}
 
 const DIZIMO_LABEL: Record<string, { label: string; cor: string; bg: string }> = {
   em_dia:      { label: 'Em dia',      cor: '#059669', bg: '#D1FAE5' },
@@ -32,30 +40,56 @@ export default function ConsultorDiagnosticosPage() {
   const [loading, setLoading]         = useState(true)
   const [diagnosticos, setDiagnosticos] = useState<any[]>([])
   const [filtroDizimo, setFiltroDizimo] = useState('todos')
+  const [ordem, setOrdem] = useState<'urgencia' | 'recentes'>('urgencia')
 
   const router   = useRouter()
   const supabase = createClient()
 
   useEffect(() => { carregar() }, [])
 
+  const COLUNAS_BASE = 'id, receita_media, despesa_media, maior_categoria_gasto, dizimo_status, pontos_atencao, created_at, consultoria_id, consultorias(familia_id, familias(nome))'
+
   async function carregar() {
     setLoading(true)
-    const { data } = await supabase
+
+    // Tenta com as colunas de sql/015 e cai para as antigas se a migração ainda
+    // não rodou. Sem esse fallback a lista inteira sumiria da tela por causa de
+    // uma coluna que falta — erro de select no PostgREST não devolve linha
+    // nenhuma.
+    const comNota = await supabase
       .from('diagnosticos')
-      .select('id, receita_media, despesa_media, maior_categoria_gasto, dizimo_status, pontos_atencao, created_at, consultoria_id, consultorias(familia_id, familias(nome))')
+      .select(`${COLUNAS_BASE}, nota, classificacao, cobertura`)
       .order('created_at', { ascending: false })
-    setDiagnosticos(data || [])
+
+    if (comNota.error) {
+      const semNota = await supabase
+        .from('diagnosticos')
+        .select(COLUNAS_BASE)
+        .order('created_at', { ascending: false })
+      setDiagnosticos(semNota.data || [])
+    } else {
+      setDiagnosticos(comNota.data || [])
+    }
+
     setLoading(false)
   }
 
-  const filtrados = diagnosticos.filter(d => {
-    if (filtroDizimo !== 'todos' && d.dizimo_status !== filtroDizimo) return false
-    return true
-  })
+  const filtrados = diagnosticos
+    .filter(d => {
+      if (filtroDizimo !== 'todos' && d.dizimo_status !== filtroDizimo) return false
+      return true
+    })
+    .sort((a, b) => {
+      if (ordem === 'recentes') return 0   // a consulta já vem ordenada por data
+      const ua = ORDEM_URGENCIA[a.classificacao] ?? 9
+      const ub = ORDEM_URGENCIA[b.classificacao] ?? 9
+      if (ua !== ub) return ua - ub
+      return (a.nota ?? 101) - (b.nota ?? 101)
+    })
 
   return (
-    <div className="min-h-screen" style={{ backgroundColor: '#F8FAFC' }}>
-      <div className="px-5 lg:px-10 py-6 lg:py-10 max-w-5xl mx-auto">
+    <div className="min-h-screen" style={{ backgroundColor: '#F7F9FB' }}>
+      <div className="px-4 lg:px-10 pt-5 lg:pt-7 pb-24 lg:pb-16 max-w-[1360px] mx-auto">
         <div className="mb-6">
           <h1 className="text-xl lg:text-2xl font-bold" style={{ color: '#0F172A', letterSpacing: '-0.5px' }}>
             Diagnósticos
@@ -79,11 +113,26 @@ export default function ConsultorDiagnosticosPage() {
             </select>
             <ChevronDown size={15} color="#94A3B8" style={{ position: 'absolute', right: '14px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
           </div>
+
+          <div className="flex rounded-xl overflow-hidden ml-3" style={{ border: '1px solid #E5E7EB', backgroundColor: '#fff' }}>
+            {([['urgencia', 'Urgência'], ['recentes', 'Recentes']] as const).map(([valor, label]) => (
+              <button key={valor} onClick={() => setOrdem(valor)}
+                className="px-3.5 text-xs font-semibold transition-all"
+                style={{
+                  height: '46px',
+                  backgroundColor: ordem === valor ? '#F0FDF4' : 'transparent',
+                  color: ordem === valor ? '#145A45' : '#94A3B8',
+                  border: 'none', cursor: 'pointer',
+                }}>
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Lista */}
-        <div className="rounded-3xl overflow-hidden"
-          style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 4px 6px rgba(0,0,0,0.04), 0 12px 40px rgba(0,0,0,0.07)' }}>
+        <div className="rounded-[20px] overflow-hidden"
+          style={{ backgroundColor: '#fff', border: '1px solid #ECEFF3', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
           {loading ? (
             <div className="p-8 text-center">
               <p className="text-sm" style={{ color: '#94A3B8' }}>Carregando...</p>
@@ -116,6 +165,23 @@ export default function ConsultorDiagnosticosPage() {
                     {fmtData(d.created_at)} · Receita {fmt(d.receita_media)} · Despesa {fmt(d.despesa_media)}
                   </p>
                 </div>
+
+                {d.nota != null && (
+                  <div className="flex items-center gap-2.5 flex-shrink-0">
+                    <span style={{ fontSize: '17px', fontWeight: 700, color: '#0F172A', letterSpacing: '-0.4px' }}>
+                      {Math.round(Number(d.nota))}
+                    </span>
+                    {d.classificacao && CLASSIFICACAO_CONFIG[d.classificacao as Classificacao] && (
+                      <span className="hidden sm:inline text-xs font-semibold px-2.5 py-1 rounded-full"
+                        style={{
+                          color: CLASSIFICACAO_CONFIG[d.classificacao as Classificacao].cor,
+                          backgroundColor: CLASSIFICACAO_CONFIG[d.classificacao as Classificacao].fundo,
+                        }}>
+                        {CLASSIFICACAO_CONFIG[d.classificacao as Classificacao].label}
+                      </span>
+                    )}
+                  </div>
+                )}
 
                 {d.pontos_atencao?.length > 0 && (
                   <span className="hidden sm:flex items-center gap-1 text-xs flex-shrink-0" style={{ color: '#B7791F' }}>
